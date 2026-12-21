@@ -14,16 +14,17 @@ OUT=web/dist
 [ -f web/assets/world.mjb.gz ] || uv run python scripts/web-assets.py
 [ -d web/node_modules/@mujoco/mujoco ] && [ -d web/node_modules/onnxruntime-web ] || (cd web && npm install --no-audit --no-fund)
 [ -f upstream/policies/velstand.onnx ] || { echo "web-build: no policies: run scripts/fetch-upstream.sh" >&2; exit 1; }
-# sbc-emu's WebAssembly build, its tools/wasm-build.sh's way (rustup's toolchain, not Homebrew's)
+# sbc-emu's WebAssembly build, its tools/wasm-build.sh's way (rustup's toolchain, not Homebrew's),
+# with the `microduck` feature: the servo bus's import, env.sbc_bus_exchange, which web/worker.js gives
 (
   cd "$SBC"
   RUSTC="$(rustup which rustc)"; export RUSTC
   DYLD_FALLBACK_LIBRARY_PATH="$(dirname "$(dirname "$RUSTC")")/lib${DYLD_FALLBACK_LIBRARY_PATH:+:$DYLD_FALLBACK_LIBRARY_PATH}"; export DYLD_FALLBACK_LIBRARY_PATH
   RUSTFLAGS="-C target-feature=+bulk-memory,+simd128 -C link-arg=--max-memory=4294967296 -C link-arg=--export-table -C link-arg=--growable-table" \
-    "$(rustup which cargo)" build -q --profile wasm --target wasm32-unknown-unknown -p sbc-emu-wasm
+    "$(rustup which cargo)" build -q --profile wasm --target wasm32-unknown-unknown -p sbc-emu-wasm --features microduck
 )
 WASM="$SBC/target/wasm32-unknown-unknown/wasm/sbc_emu_wasm.wasm"
-node -e "const m = new WebAssembly.Module(require('fs').readFileSync(process.argv[1])); if (!WebAssembly.Module.exports(m).some((e) => e.name === 'sbc_duck_buf')) { console.error('web-build: ' + process.argv[1] + ' has no Microduck (sbc-emu needs the claude/microduck-wasm work)'); process.exit(1); }" "$WASM"
+node -e "const m = new WebAssembly.Module(require('fs').readFileSync(process.argv[1])); if (!WebAssembly.Module.imports(m).some((i) => i.name === 'sbc_bus_exchange')) { console.error('web-build: ' + process.argv[1] + ' has no Microduck servo bus (sbc-emu needs its wasm crate\'s microduck feature, PR #163)'); process.exit(1); }" "$WASM"
 # everything but the image's link, which a page booting from it may be reading this moment
 mkdir -p "$OUT"; find "$OUT" -mindepth 1 -maxdepth 1 ! -name image.wic -exec rm -rf {} +
 mkdir -p "$OUT/mujoco" "$OUT/ort" "$OUT/assets/policies"
