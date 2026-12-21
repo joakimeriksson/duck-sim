@@ -212,6 +212,8 @@ const fixed = [];
 // turns it, with the real lens's ~62° across 16:9 (37° vertically).
 const eyes = new THREE.PerspectiveCamera(2 * Math.atan(Math.tan(31 * Math.PI / 180) * 9 / 16) * 180 / Math.PI, 16 / 9, 0.03, 40);   // near: past the duck's own lens barrel
 let bigEyes = false;
+// for the browser build (web/shim.js), which renders the head camera's picture for the emulated sensor
+window.duckView = { THREE, renderer, scene, eyes };
 
 const $ = id => document.getElementById(id);
 const tbody = document.querySelector("#servos tbody");

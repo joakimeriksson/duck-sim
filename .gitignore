@@ -9,3 +9,5 @@ node_modules/
 *.webm
 *.mp4
 .DS_Store
+web/assets/
+web/dist/

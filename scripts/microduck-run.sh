@@ -61,7 +61,7 @@ mkdir -p "$ROOT/run"
 echo "duck-sim: the duck and its console at http://$HTTP/ (log: run/$NAME-sim.log, console: run/$NAME-console.log)"
 cd "$ROOT"
 # Seeed's board lies flat in the body: robotd decodes the IMU board with its BETA_MOUNT
-exec uv run duck-sim --no-pty --sbc "$BUS" --http "$HTTP" --imu-mount beta \
+exec uv run duck-sim --no-pty --sbc "$BUS" --http "$HTTP" --imu-mount beta --charger \
     --netpad "$PAD" --console-setup scripts/microduck-setup.txt --speaker "$SPK" \
     --board-label "Microduck (emulated RK3566) · microduck OS debug shell, ttyS3 · robotd drives the bus on ttyS2 · the page is a gamepad on netpadd over USB-C · Wi-Fi joins $WIFI_SSID · Bluetooth hci0 on ttyS1" \
     --console-log "run/$NAME-console.log" --camera-feed "$CAM" --duck-console "$IDENTITY" ${DUCK_SIM_ARGS:-} \

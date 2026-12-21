@@ -1,0 +1,13 @@
+{
+  "name": "duck-sim-web",
+  "private": true,
+  "description": "duck-sim in the browser: MuJoCo's WebAssembly build and the world's JavaScript twin",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@mujoco/mujoco": "4.2.0",
+    "onnxruntime-web": "^1.31.1"
+  }
+}

@@ -389,6 +389,8 @@ def main() -> None:
     ap.add_argument("--fresh", type=int, action="append", default=[], metavar="ID",
                     help="this joint's servo is factory-fresh (ID 1, 57600 baud); repeatable")
     ap.add_argument("--soc", type=float, default=0.9, help="battery state of charge at start, 0..1")
+    ap.add_argument("--charger", action="store_true",
+                    help="a cable in the charge USB-C: the pack charges at 1 A (else a long run drains it and robotd powers the duck off)")
     ap.add_argument("--no-hold", action="store_true", help="do not hold the duck until torque comes on")
     ap.add_argument("--no-wire-time", action="store_true", help="answer at once instead of at 1 Mbps")
     ap.add_argument("--speed", type=float, default=1.0, help="sim seconds per wall second")
@@ -403,7 +405,7 @@ def main() -> None:
         if i not in JOINT_IDS:
             ap.error(f"--fresh {i}: not a joint id ({', '.join(map(str, JOINT_IDS))})")
     world = World(args.scene, args.keyframe, args.imu_mount, tuple(args.fresh), args.soc, not args.no_hold,
-                  world=args.world)
+                  world=args.world, charger=args.charger)
     bus = Bus(world.devices, world.lock)
     if args.trace:
         bus.trace = lambda line: print("bus:", line, flush=True)

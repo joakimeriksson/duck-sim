@@ -46,6 +46,10 @@ def test_gravity_follows_the_trunk_when_it_falls(duck):
     world, bus, h = duck
     host.bring_up(h)
     host.torque(h, True)
+    # The hand lets go on the physics thread's next step, not inside the torque write.
+    deadline = time.monotonic() + 1.0
+    while world.truth()["held"] and time.monotonic() < deadline:
+        time.sleep(0.005)
     assert not world.truth()["held"]
     for _ in range(60):
         imu, _ = host.tick(h)

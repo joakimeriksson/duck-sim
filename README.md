@@ -63,6 +63,55 @@ ffmpeg -i run/demo-*.webm -c:v libx264 -crf 20 -pix_fmt yuv420p -r 30 -c:a aac -
 `scripts/film-music.py` writes an original background track for it (synthesised, no samples); its
 docstring has the ffmpeg line that mixes it under the duck's own sound, ducking under its voice.
 
+## Run: in the browser
+
+`web/` is duck-sim without duck-sim's server: the same page (`viewer/index.html`), with MuJoCo's
+WebAssembly build ([`@mujoco/mujoco`](https://www.npmjs.com/package/@mujoco/mujoco), the version the
+Python side uses) and a JavaScript twin of the world and its bus (`web/world.js`, checked byte for
+byte against the Python one) in a worker. It has two minds for the duck's bus:
+
+- **`index.html`, the quick duck:** duck-sim's pilot (`web/pilot.js`, the twin of
+  `ducksim/pilot.py`) flies Pollen's policies in [onnxruntime-web](https://www.npmjs.com/package/onnxruntime-web),
+  at real time, from the moment the page loads. No OS image is needed.
+- **`index.html?os`, Pollen's own OS:** sbc-emu's WebAssembly build boots Pollen's
+  `microduck_yocto` image, unmodified, on its emulated RK3566, with the world on its servo bus the
+  clocked way (`web/duck-host.js`). The page asks for the image's `.wic` (a file from your disk,
+  read in pieces as the board asks for them, or a URL that answers range requests), or
+  `?image=URL` boots it at once. The head camera's picture is rendered in the page for the
+  emulated sensor, the speaker plays in the page, and the keys reach `robotd` as a gamepad over
+  the emulated USB-C link, as with the native board.
+
+```sh
+sh scripts/fetch-upstream.sh                              # Pollen's repos and policies (once)
+SBC_EMU=../sbc-emu sh scripts/web-build.sh                # web/dist: the page, the world, the emulator
+uv run python scripts/web-serve.py                        # http://127.0.0.1:8790/  (and /?os)
+cd web && npm test                                        # the world, the bus and the pilot against Python
+```
+
+`web-build.sh` links Pollen's image into `web/dist` when it finds it (sbc-emu's
+`cache/microduck/*.wic`, or `DUCK_IMAGE`), so `/?image=image.wic` boots it. `node web/boot.mjs`
+boots the same thing headless and checks that the duck stands and walks.
+
+How fast, measured on an M-series MacBook (one core each, the machine otherwise busy):
+- **The quick duck** keeps real time: 50 ticks a second, four MuJoCo steps each (about 1.5 ms
+  of work per tick), with nothing late.
+- **Pollen's OS** in `node web/boot.mjs`: about 70 million emulated instructions a second with
+  sbc-emu's JIT, which turns hot blocks of ARM code into WebAssembly modules. Booting to a duck
+  `robotd` drives takes about 7 minutes (the board runs at about 0.04× real time while all four
+  cores are busy starting services, faster where they wait). Then `robotd` keeps its loop at
+  50.0 of 50.0 Hz with none missed, and the duck stands and walks at about 0.3× real time: the
+  world follows the board's clock, so it is slow motion, not a stumbling duck.
+- **In Chrome** the same, a little slower: 40–80 million instructions a second, ready to drive
+  after 17.5 minutes (with another emulator running beside it for part of that), then standing
+  on Space and walking on W at about 0.3× real time. Inside, the booted board is 93% idle
+  (`robotd` and Rockchip's camera 3A daemon about 5% each, the kernel as much again): that small
+  load is about 260 million instructions a second of the emulated A55s, which one WebAssembly
+  thread runs at 60–80 million.
+
+Nothing here is hosted: the world model carries Pollen's meshes (CC-BY-NC-SA-4.0) and the build
+carries their policies, so a public copy is a licensing decision, and Pollen's image is theirs
+to distribute.
+
 ## Run: robotd on Armbian, the emulated Radxa Zero 3W
 
 The older setup: Armbian on a Radxa Zero 3W card, with only `robotd` installed.

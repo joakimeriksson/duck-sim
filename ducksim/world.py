@@ -75,6 +75,10 @@ OCV = [(0.0, 6.0), (0.05, 6.6), (0.1, 6.9), (0.3, 7.3), (0.5, 7.5), (0.7, 7.8), 
 PACK_MAH = 2600.0
 PACK_R = 0.10                # Ω, cells + wiring + protection
 BOARD_W = 3.0                # RK3566 board, camera, ToF, LEDs (assumption)
+# The charge USB-C on Pollen's power board (its VBUS feeds the charger; the data USB-C does not
+# charge): with a cable in (`charger`), what the charger puts into the pack until it is full.
+# An assumption: 1 A, a common rate for a 2S pack this size.
+CHARGE_A = 1.0
 
 
 def ocv(soc: float) -> float:
@@ -130,7 +134,8 @@ def load(scene: Path, world: str = "bare") -> mujoco.MjModel:
 
 class World:
     def __init__(self, scene: Path = DEFAULT_SCENE, keyframe: str = "SIT", imu_mount: str = "zero3",
-                 fresh: tuple[int, ...] = (), soc: float = 0.9, hold: bool = True, world: str = "bare"):
+                 fresh: tuple[int, ...] = (), soc: float = 0.9, hold: bool = True, world: str = "bare",
+                 charger: bool = False):
         if not scene.exists():
             raise SystemExit(f"no scene at {scene}: run scripts/fetch-upstream.sh first")
         self.model = load(scene, world)
@@ -170,6 +175,7 @@ class World:
         self.volts = ocv(soc)
         self.pack_amps = 0.0
         self.held = hold         # a hand on the duck until the daemon first turns torque on
+        self.charger = charger   # a cable in the charge USB-C
         self.place(keyframe)
         self.sync_registers()
 
@@ -244,8 +250,10 @@ class World:
         # P = V·I with V = Voc − I·R: the smaller root of R·I² − Voc·I + P = 0.
         disc = max(0.0, v_oc * v_oc - 4 * PACK_R * watts)
         amps = (v_oc - math.sqrt(disc)) / (2 * PACK_R)
+        if self.charger and self.soc < 1.0:   # the charger's current in, the load's out
+            amps -= CHARGE_A
         self.pack_amps = amps
-        self.soc = max(0.0, self.soc - amps * dt / 3600 / (PACK_MAH / 1000))
+        self.soc = min(1.0, max(0.0, self.soc - amps * dt / 3600 / (PACK_MAH / 1000)))
         self.volts = max(0.0, v_oc - amps * PACK_R)
 
     def sync_registers(self) -> None:
@@ -287,7 +295,7 @@ class World:
                 "gravity": [float(v) for v in gravity_in(trunk[3:].copy())],
                 "joints": {n: float(d.qpos[a]) for n, a in zip(JOINT_NAMES, self.qadr)},
                 "torque": {n: s.torque for n, s in zip(JOINT_NAMES, self.servos)},
-                "volts": self.volts, "soc": self.soc, "amps": self.pack_amps,
+                "volts": self.volts, "soc": self.soc, "amps": self.pack_amps, "charger": self.charger,
                 "temps": {n: round(s.temperature, 1) for n, s in zip(JOINT_NAMES, self.servos)},
                 "held": self.held,
             }
