@@ -1,0 +1,11 @@
+upstream/
+run/
+.venv/
+__pycache__/
+.pytest_cache/
+.claude/settings.local.json
+tools/*/target/
+node_modules/
+*.webm
+*.mp4
+.DS_Store

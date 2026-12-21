@@ -1,0 +1,9 @@
+# sbc-emu script for scripts/zero3-run.sh: boot, stand up, then walk a left-turning loop for good
+# (in the guest's background, so the console stays usable). No quit: the board runs until Ctrl-A x
+# or the launcher is stopped.
+#   sh scripts/zero3-run.sh --script scripts/zero3-showcase.txt
+wait-serial login:
+sleep 5
+serial duck enable\r
+sleep 6
+serial (while true; do duck walk 0.3 0 8; duck walk 0.25 0.6 6; done) > /dev/null 2>&1 &\r

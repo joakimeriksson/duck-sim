@@ -1,0 +1,12 @@
+# Typed into the Microduck's console (the debug shell) once it is up, by scripts/microduck-run.sh.
+# netpadd: Pollen's UDP pad, which the page drives over the USB-C link. Its key goes in the user
+# layer robotd-params reads over /etc/robot/robotd.toml (/ is read-only), as `robotctl configure`
+# writes it; both pad daemons restarted, as docs/robot/udp-pad.md says.
+export SYSTEMD_COLORS=0 SYSTEMD_PAGER= PAGER=cat
+# the debug shell is up before the data partition is mounted: wait for the boot to finish
+systemctl is-system-running --wait >/dev/null
+grep -qs '^\[netpad\]' /var/lib/robot/robotd.toml || printf '\n[netpad]\nenabled = true\n' >> /var/lib/robot/robotd.toml; systemctl restart padd netpadd; systemctl is-active netpadd
+# Wi-Fi: join the access point sbc-emu puts in range (--wifi). nmcli stores the profile under
+# /var/lib/robot/network, the keyfile path Pollen's image gives NetworkManager, as its onboarding
+# (configd over Bluetooth) would. Then ssh on Wi-Fi until reboot, Pollen's microduck-ssh-wifi.path.
+nmcli -c no dev wifi list --rescan yes >/dev/null; nmcli -c no dev wifi connect "${DUCK_WIFI_SSID}" password "${DUCK_WIFI_PSK}" | cat; touch /run/microduck-ssh-wifi

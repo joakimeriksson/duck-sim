@@ -1,0 +1,14 @@
+[package]
+name = "duck-console"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "duckctl's console tunnel (Pollen's own code) to an emulated Microduck's gateway, for duck-sim's page"
+
+[dependencies]
+duck-auth = { path = "../../upstream/microduck/duck-auth" }
+duck-ipc-proto = { path = "../../upstream/microduck/duck-ipc-proto" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "net", "io-util", "signal"] }
+getrandom = "0.3"
+
+[workspace]

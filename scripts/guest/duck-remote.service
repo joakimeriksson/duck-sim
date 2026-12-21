@@ -1,0 +1,14 @@
+# duck-sim's remote-control line (emulator only): the board's UART4 to robotd's socket.
+[Unit]
+Description=duck-sim remote control: ttyS4 to robotd's socket (emulated board only)
+After=robotd.service
+# only where the emulator wired UART4 (sbc-emu --uart4): ttyS4 is then in the device tree
+ConditionPathExists=/proc/device-tree/aliases/serial4
+
+[Service]
+ExecStart=/usr/local/bin/duck-remote
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

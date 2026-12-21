@@ -1,0 +1,14 @@
+# sbc-emu script for scripts/zero3-run.sh: the emulated Microduck stands up, walks, arcs, sits.
+#   sh scripts/zero3-run.sh --script scripts/zero3-demo.txt --timeout 300
+wait-serial login:
+sleep 5
+serial duck enable\r
+sleep 6
+serial duck walk 0.3 0 10\r
+sleep 11
+serial duck walk 0.25 0.6 8\r
+sleep 9
+serial /opt/robot/daemon/current/bin/robotctl health | head -7; echo MA""RK\r
+wait-serial MARK
+sleep 2
+quit
