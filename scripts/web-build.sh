@@ -20,7 +20,9 @@ OUT=web/dist
   cd "$SBC"
   RUSTC="$(rustup which rustc)"; export RUSTC
   DYLD_FALLBACK_LIBRARY_PATH="$(dirname "$(dirname "$RUSTC")")/lib${DYLD_FALLBACK_LIBRARY_PATH:+:$DYLD_FALLBACK_LIBRARY_PATH}"; export DYLD_FALLBACK_LIBRARY_PATH
-  RUSTFLAGS="-C target-feature=+bulk-memory,+simd128 -C link-arg=--max-memory=4294967296 -C link-arg=--export-table -C link-arg=--growable-table" \
+  # --remap-path-prefix: the module names its dependencies' sources from ~ (~/.cargo/registry/...),
+  # not from this machine's home directory, as the build is published (scripts/web-publish.sh)
+  RUSTFLAGS="-C target-feature=+bulk-memory,+simd128 -C link-arg=--max-memory=4294967296 -C link-arg=--export-table -C link-arg=--growable-table --remap-path-prefix=$HOME=~" \
     "$(rustup which cargo)" build -q --profile wasm --target wasm32-unknown-unknown -p sbc-emu-wasm --features microduck
 )
 WASM="$SBC/target/wasm32-unknown-unknown/wasm/sbc_emu_wasm.wasm"
@@ -36,6 +38,38 @@ cp web/assets/world.mjb.gz web/assets/world.json "$OUT/assets/"
 cp -R web/assets/emotions "$OUT/assets/"
 cp upstream/policies/velstand.onnx upstream/policies/alpha_sitstand.onnx "$OUT/assets/policies/"
 cp "$WASM" "$OUT/sbc-emu.wasm"
+# credits and licences (web/credits.html): duck-sim's and sbc-emu's, Pollen's (the models' CC BY-NC-SA
+# 4.0 notice, Apache-2.0 for the policies and emotions, as for MuJoCo), onnxruntime-web's MIT, and
+# each crates.io crate in the module, with the licence files it ships, from Cargo's registry
+cp web/credits.html "$OUT/"
+RUST="$OUT/licenses/rust"
+mkdir -p "$RUST"
+cp LICENSE "$OUT/licenses/duck-sim.txt"
+cp "$SBC/LICENSE" "$OUT/licenses/sbc-emu.txt"
+cp upstream/microduck/LICENSE "$OUT/licenses/Apache-2.0.txt"
+cp upstream/microduck_rl/LICENSE-MODELS.md "$OUT/licenses/pollen-models-CC-BY-NC-SA-4.0.md"
+cp web/licenses/onnxruntime-web-MIT.txt "$OUT/licenses/"
+(cd "$SBC" && RUSTC="$(rustup which rustc)" "$(rustup which cargo)" tree -q -p sbc-emu-wasm --target wasm32-unknown-unknown \
+  --features microduck -e normal --prefix none --format '{p}|{l}') | sed 's/ (\*)$//' | grep -v ' (/' | sort -u > "$RUST/crates.txt"
+REG="${CARGO_HOME:-$HOME/.cargo}/registry/src"
+printf "The crates.io crates in sbc-emu.wasm (sbc-emu's own crates are under its licence), each with\nthe licence files it ships, in the folder of its name and version.\n\n" > "$RUST/README.txt"
+while IFS='|' read -r pkg lic; do
+  name=${pkg% v*}; ver=${pkg##* v}
+  dir=$(ls -d "$REG"/*/"$name-$ver" 2>/dev/null | head -n1)
+  [ -n "$dir" ] || { echo "web-build: no source of $name $ver in $REG, for its licence" >&2; exit 1; }
+  files=$(cd "$dir" && ls -d LICEN[CS]E* COPYING* NOTICE* UNLICENSE* 2>/dev/null || true)
+  [ -n "$files" ] || { echo "web-build: $name $ver ships no licence file" >&2; exit 1; }
+  mkdir -p "$RUST/$name-$ver"
+  for f in $files; do cp -R "$dir/$f" "$RUST/$name-$ver/"; done
+  echo "$name $ver: $lic: $(for f in $files; do printf '%s ' "$name-$ver/$f"; done)" >> "$RUST/README.txt"
+done < "$RUST/crates.txt"
+rm "$RUST/crates.txt"
+# what this build is, for the credits page, and for scripts/web-publish.sh, which publishes commits only
+dirty() { [ -n "$(git -C "$1" status --porcelain 2>/dev/null)" ] && echo true || echo false; }
+ver() { node -p "require('./web/node_modules/$1/package.json').version"; }
+printf '{"duck_sim": "%s", "duck_sim_dirty": %s, "sbc_emu": "%s", "sbc_emu_dirty": %s, "mujoco": "%s", "onnxruntime_web": "%s", "built": "%s"}\n' \
+  "$(git rev-parse --short=7 HEAD)" "$(dirty .)" "$(git -C "$SBC" rev-parse --short=7 HEAD)" "$(dirty "$SBC")" \
+  "$(ver @mujoco/mujoco)" "$(ver onnxruntime-web)" "$(date -u +%Y-%m-%d)" > "$OUT/build.json"
 # the page: the viewer, the shim ahead of its script (after the import map, which it may use)
 python3 - "$OUT/index.html" <<'PY'
 import sys

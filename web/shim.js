@@ -165,6 +165,7 @@
       #wasmpanel .line { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: #b7c4d1; margin-top: 8px; }
       #wasmpanel .line.error { color: #ff8a80; } #wasmpanel .stats { font: 11px ui-monospace, monospace; color: #7d8a97; margin-top: 2px; }
       #wasmpanel .x { position: absolute; right: 8px; top: 6px; background: none; border: 0; color: #7d8a97; font-size: 16px; cursor: pointer; padding: 2px 6px; }
+      #wasmpanel .credits { font-size: 11px; color: #7d8a97; margin-top: 10px; } #wasmpanel code { font: 11px ui-monospace, monospace; color: #b7c4d1; }
       #wasmpanel.small { width: auto; padding: 6px 30px 6px 12px; } #wasmpanel.small h1, #wasmpanel.small p, #wasmpanel.small .row { display: none; }`;
     function build() {
       const style = document.createElement("style"); style.textContent = css; document.head.appendChild(style);
@@ -174,12 +175,17 @@
         <p>Pollen Robotics' Microduck: its own OS, unmodified, on an RK3566 emulated by sbc-emu, and its body in MuJoCo, both in WebAssembly in this tab. Nothing is uploaded. <a href="?">The quick duck</a> needs no image.</p>
         <p>Give it Pollen's <code>microduck_yocto</code> eMMC image (the .wic, about 9.7 GB). Booting takes many minutes; then the keys drive it through Pollen's own robotd, as on the real duck.</p>
         <div class="row"><label class="btn">Choose the .wic…<input type="file" accept=".wic,.img" hidden></label>
-          <input type="text" placeholder="or the image's URL (it must answer range requests)" value="image.wic"><button class="go">Boot</button></div>
-        <div class="line">loading…</div><div class="stats"></div>`
+          <input type="text" placeholder="or the image's URL (it must answer range requests)" value=""><button class="go">Boot</button></div>
+        <p class="get" hidden>Pollen publishes it: download <code>microduck-image-microduck-face-board-v1.rootfs-…wic.zst</code> (290 MB) from
+          <a href="https://github.com/pollen-robotics/microduck_yocto/releases/tag/microduck-os-v1.5.0" target="_blank" rel="noopener">microduck_yocto's microduck-os v1.5.0 release</a>
+          (the one tested here), decompress it with <code>zstd -d</code>, and choose the <code>.wic</code>.</p>
+        <div class="line">loading…</div><div class="stats"></div>
+        <p class="credits">Microduck 3D models © <a href="https://github.com/pollen-robotics/microduck_rl" target="_blank" rel="noopener">Pollen Robotics</a>, <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a> · <a href="credits.html" target="_blank">credits and licences</a> · source: <a href="https://github.com/joakimeriksson/duck-sim" target="_blank" rel="noopener">duck-sim</a>, <a href="https://github.com/joakimeriksson/sbc-emu" target="_blank" rel="noopener">sbc-emu</a></p>`
       : `<button class="x" title="smaller">–</button>
         <h1>duck-sim in your browser</h1>
         <p>Pollen Robotics' Microduck in MuJoCo, its servo bus emulated byte for byte, flown by Pollen's own walking and sit-stand policies in this tab. <a href="?os">Boot Pollen's own OS</a> on an emulated RK3566 instead (it needs the OS image).</p>
-        <div class="line">loading…</div><div class="stats"></div>`;
+        <div class="line">loading…</div><div class="stats"></div>
+        <p class="credits">Microduck 3D models © <a href="https://github.com/pollen-robotics/microduck_rl" target="_blank" rel="noopener">Pollen Robotics</a>, <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a> · <a href="credits.html" target="_blank">credits and licences</a> · source: <a href="https://github.com/joakimeriksson/duck-sim" target="_blank" rel="noopener">duck-sim</a>, <a href="https://github.com/joakimeriksson/sbc-emu" target="_blank" rel="noopener">sbc-emu</a></p>`;
       document.body.appendChild(el);
       line = el.querySelector(".line"); statsEl = el.querySelector(".stats");
       el.querySelector(".x").onclick = () => el.classList.toggle("small");
@@ -188,12 +194,17 @@
       const pick = el.querySelector("input[type=file]"), url = el.querySelector("input[type=text]");
       pick.onchange = () => pick.files[0] && start({ file: pick.files[0] });
       el.querySelector(".go").onclick = () => start({ url: new URL(url.value, location.href).href });
-      if (params.has("image")) { url.value = params.get("image"); start({ url: new URL(url.value, location.href).href }); }
+      if (params.has("image")) { url.value = params.get("image"); start({ url: new URL(url.value, location.href).href }); return; }
+      realFetch(new URL("image.wic", base), { method: "HEAD" }).then((r) => r.ok, () => false).then((here) => {
+        if (here && !url.value) url.value = "image.wic";
+        el.querySelector(".get").hidden = here;
+      });
     }
     function start(src) {
       if (booted) return;
       booted = true;
       el.querySelector(".row").style.display = "none";
+      el.querySelector(".get").hidden = true;
       worker.postMessage({ type: "boot", ...src, ramMb: Number(params.get("ram") ?? 1024), jit: params.get("jit") !== "0" });
     }
     if (document.body) build(); else addEventListener("DOMContentLoaded", build);

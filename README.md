@@ -65,6 +65,12 @@ docstring has the ffmpeg line that mixes it under the duck's own sound, ducking 
 
 ## Run: in the browser
 
+**Hosted on GitHub Pages: <https://joakimeriksson.github.io/duck-sim/>** (the quick duck, at once)
+and [`?os`](https://joakimeriksson.github.io/duck-sim/?os) (Pollen's own OS, from a copy of its image
+you download from Pollen: the page says where). Its [credits page](https://joakimeriksson.github.io/duck-sim/credits.html)
+lists what it carries and under which licence: Pollen's 3D models are CC BY-NC-SA 4.0, so the
+site is non-commercial and credits them.
+
 `web/` is duck-sim without duck-sim's server: the same page (`viewer/index.html`), with MuJoCo's
 WebAssembly build ([`@mujoco/mujoco`](https://www.npmjs.com/package/@mujoco/mujoco), the version the
 Python side uses) and a JavaScript twin of the world and its bus (`web/world.js`, checked byte for
@@ -91,6 +97,12 @@ cd web && npm test                                        # the world, the bus a
 `web-build.sh` links Pollen's image into `web/dist` when it finds it (sbc-emu's
 `cache/microduck/*.wic`, or `DUCK_IMAGE`), so `/?image=image.wic` boots it. `node web/boot.mjs`
 boots the same thing headless and checks that the duck stands and walks.
+
+`sh scripts/web-publish.sh` puts `web/dist` on the `gh-pages` branch, which GitHub Pages serves,
+without the image's link. It publishes only a build of pushed commits (`web/dist/build.json`
+records them), and stops if a file names a path under your home directory or holds your git email.
+To keep paths out, `web-assets.py` names the meshes in the world file from `upstream/`, and
+`web-build.sh` builds the WebAssembly module with `--remap-path-prefix`.
 
 How fast, measured on an M-series MacBook (one core each, the machine otherwise busy):
 - **The quick duck** keeps real time: 50 ticks a second, four MuJoCo steps each (about 1.5 ms

@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>duck-sim in the browser: credits and licences</title>
+<style>
+  body { margin: 0; background: #0b0d10; color: #d8dee6; font: 15px/1.55 system-ui, -apple-system, Segoe UI, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 22px; margin: 0 0 6px; } h2 { font-size: 16px; margin: 28px 0 6px; color: #e8edf2; }
+  p, li { color: #b7c4d1; } a { color: #8ab4f8; } code { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; color: #d8dee6; }
+  ul { padding-left: 20px; } li { margin: 4px 0; }
+  .lic { display: inline-block; font: 12px ui-monospace, monospace; color: #9aa6b2; border: 1px solid #2c333c; border-radius: 4px; padding: 0 5px; margin-left: 4px; }
+  .note { border-left: 3px solid #3a4a5e; padding: 2px 12px; margin: 16px 0; }
+  #build { font: 12px ui-monospace, monospace; color: #7d8a97; }
+</style>
+</head>
+<body>
+<main>
+<h1>Credits and licences</h1>
+<p>This site runs <a href="https://github.com/pollen-robotics">Pollen Robotics</a>' Microduck in your browser:
+its body in MuJoCo, and either duck-sim's pilot or Pollen's own OS on an emulated RK3566. It is a
+non-commercial demo, not a product of Pollen Robotics. <a href="./">Back to the duck</a>.</p>
+<p id="build"></p>
+
+<h2>Made for this site</h2>
+<ul>
+  <li><a href="https://github.com/joakimeriksson/duck-sim">duck-sim</a>: the page, the world's JavaScript, the pilot,
+    the servo bus and the living room. <span class="lic">BSD-3-Clause</span> <a href="licenses/duck-sim.txt">licence</a></li>
+  <li><a href="https://github.com/joakimeriksson/sbc-emu">sbc-emu</a> (<code>sbc-emu.wasm</code>): the emulated
+    RK3566 board. <span class="lic">BSD-3-Clause</span> <a href="licenses/sbc-emu.txt">licence</a>. Its Rust
+    dependencies come under their own licences: <a href="licenses/rust/README.txt">the list, with each one's licence files</a>.</li>
+</ul>
+
+<h2>Pollen Robotics' Microduck</h2>
+<ul>
+  <li><b>The 3D models of the Microduck</b>, from <a href="https://github.com/pollen-robotics/microduck_rl">pollen-robotics/microduck_rl</a>,
+    © Pollen Robotics, under <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>
+    (<a href="licenses/pollen-models-CC-BY-NC-SA-4.0.md">Pollen's notice</a>). They are converted, with
+    Pollen's MJCF description and duck-sim's room, into MuJoCo's compiled model format
+    (<code>assets/world.mjb.gz</code>); the meshes are not otherwise changed. That file, as an adaptation, is
+    under CC BY-NC-SA 4.0 too.</li>
+  <li><b>The walking and sit-stand policies</b> (<code>assets/policies/*.onnx</code>), from
+    <a href="https://huggingface.co/pollen-robotics/microduck-policies">pollen-robotics/microduck-policies</a>,
+    © Pollen Robotics. <span class="lic">Apache-2.0</span></li>
+  <li><b>The emotions</b>, keyframes and sounds (<code>assets/emotions/</code>), from
+    <a href="https://github.com/pollen-robotics/microduck">pollen-robotics/microduck</a>, © Pollen Robotics.
+    <span class="lic">Apache-2.0</span></li>
+  <li>The MJCF robot description, from microduck_rl, © Pollen Robotics. <span class="lic">Apache-2.0</span></li>
+</ul>
+<p class="note">Pollen's OS image (<a href="https://github.com/pollen-robotics/microduck_yocto">microduck_yocto</a>)
+is not on this site. The <code>?os</code> page boots a copy that you download from Pollen yourself, and it is
+read from your disk in this tab: nothing is uploaded.</p>
+
+<h2>Libraries</h2>
+<ul>
+  <li><a href="https://github.com/google-deepmind/mujoco">MuJoCo</a>'s WebAssembly build
+    (<a href="https://www.npmjs.com/package/@mujoco/mujoco"><code>@mujoco/mujoco</code></a>), © DeepMind
+    Technologies Limited. <span class="lic">Apache-2.0</span></li>
+  <li><a href="https://github.com/microsoft/onnxruntime">ONNX Runtime</a> for the web
+    (<a href="https://www.npmjs.com/package/onnxruntime-web"><code>onnxruntime-web</code></a>), © Microsoft
+    Corporation. <span class="lic">MIT</span> <a href="licenses/onnxruntime-web-MIT.txt">licence</a></li>
+  <li>Loaded from <a href="https://www.jsdelivr.com/">jsDelivr</a>, not hosted here:
+    <a href="https://threejs.org/">three.js</a> <span class="lic">MIT</span> and
+    <a href="https://xtermjs.org/">xterm.js</a> <span class="lic">MIT</span>.</li>
+</ul>
+<p>The Apache License 2.0's text: <a href="licenses/Apache-2.0.txt">licenses/Apache-2.0.txt</a>.</p>
+</main>
+<script>
+  fetch("build.json").then((r) => r.ok ? r.json() : null).then((b) => {
+    if (!b) return;
+    const link = (repo, c) => c ? `<a href="https://github.com/joakimeriksson/${repo}/commit/${c}">${c}</a>` : "?";
+    document.getElementById("build").innerHTML = `This build: duck-sim ${link("duck-sim", b.duck_sim)}, sbc-emu ${link("sbc-emu", b.sbc_emu)},
+      MuJoCo ${b.mujoco}, onnxruntime-web ${b.onnxruntime_web}, built ${b.built}.`;
+  }).catch(() => {});
+</script>
+</body>
+</html>

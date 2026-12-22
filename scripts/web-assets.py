@@ -35,6 +35,28 @@ def make_world() -> World:
     return World(DEFAULT_SCENE, "SIT", "beta", (), 0.9, True, world="livingroom")
 
 
+def portable(model: mujoco.MjModel, mjb: bytes) -> bytes:
+    """The saved model without this checkout's place on disk. MuJoCo keeps the file each mesh came
+    from (mjModel.paths), here absolute paths into upstream/; the published world names them from
+    upstream/ instead (microduck_rl/src/.../assets/foot_left.stl). The paths are one buffer in the
+    MJB, NUL-separated and found by offset, so each one is shortened in place and padded with NULs:
+    the buffer keeps its length and every offset, and MuJoCo reads the same model."""
+    old = bytes(model.paths)
+    if not old:
+        return mjb
+    cut = (str(ROOT / "upstream") + "/").encode()
+    new = bytearray(old)
+    adrs = {int(a) for f in dir(model) if f.endswith("_pathadr") for a in getattr(model, f) if a >= 0}
+    for adr in adrs:   # meshes', textures', height fields', skins'
+        end = old.index(b"\0", adr)
+        path = old[adr:end].removeprefix(cut)
+        new[adr:end] = path + b"\0" * (end - adr - len(path))
+    assert mjb.count(old) == 1, "web-assets: the model's paths are not one buffer in its MJB"
+    out = mjb.replace(old, bytes(new))
+    assert str(ROOT).encode() not in out, "web-assets: a path into this checkout is left in the world"
+    return out
+
+
 def session() -> list[tuple[float, bytes]]:
     """The bursts a robotd-like master sends, with the board's time of each (s)."""
     out = [(0.0, dxl.packet(dxl.BROADCAST, dxl.PING)),
@@ -102,7 +124,7 @@ def main() -> None:
     w = make_world()
     raw = OUT / "world.mjb"
     mujoco.mj_saveModel(w.model, str(raw), None)
-    data = raw.read_bytes()
+    data = portable(w.model, raw.read_bytes())
     raw.unlink()
     (OUT / "world.mjb.gz").write_bytes(gzip.compress(data, 6))
     emo = OUT / "emotions"
