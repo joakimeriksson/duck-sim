@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>(browser) duck-sim · Microduck at the Dynamixel bus</title>
+<style>
+  :root { --bg: #0f1216; --panel: rgba(18, 22, 28, 0.86); --ink: #e6e9ee; --dim: #8a94a3; --accent: #f2a541; --ok: #59c27b; --bad: #e0605a; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; overflow: hidden; }
+  canvas { display: block; }
+  .hud { position: fixed; top: 16px; left: 16px; background: var(--panel); border: 1px solid #2a313b; border-radius: 8px; padding: 12px 14px; min-width: 260px; }
+  .hud h1 { font-size: 13px; margin: 0 0 8px; letter-spacing: .04em; color: var(--accent); font-weight: 600; }
+  .row { display: flex; justify-content: space-between; gap: 16px; }
+  .row span:first-child { color: var(--dim); }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); margin-right: 6px; vertical-align: 1px; }
+  .dot.on { background: var(--ok); }
+  .servos { position: fixed; top: 16px; right: 16px; background: var(--panel); border: 1px solid #2a313b; border-radius: 8px; padding: 10px 12px; font-size: 11px; }
+  .servos table { border-collapse: collapse; }
+  .servos td, .servos th { padding: 1px 6px; text-align: right; }
+  .servos th { color: var(--dim); font-weight: normal; }
+  .servos td:nth-child(2) { text-align: left; }
+  .servos tr.err td { color: var(--bad); }
+  .keys { background: var(--panel); border: 1px solid #2a313b; border-radius: 8px; padding: 10px 14px; color: var(--dim); }
+  kbd { color: var(--ink); border: 1px solid #3a4350; border-radius: 4px; padding: 0 5px; }
+  .eyes { position: fixed; right: 16px; bottom: 16px; width: 400px; height: 225px; border: 1px solid #2a313b; border-radius: 8px; pointer-events: none; box-shadow: 0 6px 24px rgba(0,0,0,.45); }
+  .eyes.big { inset: 0 !important; width: auto !important; height: auto !important; border: 0; border-radius: 0; box-shadow: none; }
+  .eyes.big .win-resize { display: none; }
+  .eyes span { position: absolute; left: 8px; top: 6px; background: var(--panel); border-radius: 4px; padding: 1px 6px; font-size: 11px; color: var(--dim); pointer-events: auto; }
+  .eyes span b { color: #e0605a; font-weight: normal; }
+  .dock { position: fixed; bottom: 16px; left: 16px; display: flex; flex-direction: column; gap: 8px; max-width: calc(100vw - 460px); }
+  .emotions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .emotions button { font: inherit; font-size: 12px; color: var(--ink); background: var(--panel); border: 1px solid #2a313b; border-radius: 14px; padding: 3px 10px; cursor: pointer; }
+  .emotions button:hover { border-color: var(--accent); }
+  .emotions button.on { background: var(--accent); color: #1a1206; border-color: var(--accent); }
+  .emotions button kbd { border: 0; padding: 0 4px 0 0; color: var(--dim); }
+  #loading { position: fixed; inset: 0; display: grid; place-items: center; color: var(--dim); }
+  @media (max-width: 800px) { .servos { display: none; } }
+  /* the emulated board's console (Armbian on the RK3566), a drawer toggled with ` */
+  .term { position: fixed; left: 16px; bottom: 16px; width: min(900px, calc(100vw - 460px)); height: 46vh; background: #0b0d10; border: 1px solid #2a313b; border-radius: 8px; box-shadow: 0 8px 30px rgba(0,0,0,.55); display: none; flex-direction: column; z-index: 5; }
+  .term.open { display: flex; }
+  .term header { display: flex; justify-content: space-between; padding: 5px 10px; color: var(--dim); font-size: 11px; border-bottom: 1px solid #1d232b; }
+  .term header b { color: var(--accent); font-weight: normal; }
+  .term .screen { flex: 1; padding: 4px 6px; overflow: hidden; }
+  .board { color: var(--ok); }
+  /* movable windows: drag a window by its title, double-click the title to put it back; the
+     camera and the console resize from their corner. Where they are is kept in localStorage. */
+  .grip { cursor: move; user-select: none; touch-action: none; }
+  .win-resize { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; pointer-events: auto; touch-action: none; z-index: 1;
+    background: linear-gradient(135deg, transparent 55%, #4a5563 55%, #4a5563 62%, transparent 62%, transparent 74%, #4a5563 74%, #4a5563 81%, transparent 81%); border-bottom-right-radius: 8px; }
+  body.dragging, body.dragging * { cursor: move !important; user-select: none !important; }
+  body.sizing, body.sizing * { cursor: nwse-resize !important; user-select: none !important; }
+  .tab { align-self: flex-start; color: var(--dim); font-size: 11px; background: var(--panel); border: 1px solid #2a313b; border-radius: 6px; padding: 0 8px; }
+  .servos .tab { display: block; border: 0; padding: 0 0 4px; background: none; }
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css">
+<script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.js"></script>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="loading">loading the duck's meshes…</div>
+<div class="hud" id="hud">
+  <h1 id="hudtitle">MICRODUCK · emulated Dynamixel bus, MuJoCo world</h1>
+  <div class="row"><span>world</span><span><i class="dot" id="link"></i><span id="t">–</span></span></div>
+  <div class="row"><span id="pilotlabel">pilot (ONNX on the bus)</span><span id="pilot">off</span></div>
+  <div class="row"><span>doing</span><span id="doing">–</span></div>
+  <div class="row"><span>held by hand</span><span id="held">–</span></div>
+  <div class="row"><span>torque on</span><span id="torque">–</span></div>
+  <div class="row"><span>trunk height</span><span id="z">–</span></div>
+  <div class="row"><span>gravity (trunk)</span><span id="grav">–</span></div>
+  <div class="row"><span>pack</span><span id="pack">–</span></div>
+  <div class="row" id="microw" hidden><span>microphones</span><span id="mic">–</span></div>
+  <div class="row" id="ledrow" hidden><span>face LEDs</span><span id="leds"></span></div>
+  <div class="row" id="btnrow" hidden><span>face button</span><span><button id="facebtn" title="the face board's button: hold it 5 s and the duck opens ssh on Wi-Fi for 30 minutes, with a honk">hold</button></span></div>
+  <div class="row"><span>bus packets</span><span id="pk">–</span></div>
+  <div class="row"><span>bus line busy</span><span id="busy">–</span></div>
+  <div class="row"><span>bus baud</span><span id="baud">–</span></div>
+</div>
+<div class="servos" id="servobox"><div class="tab" id="servotitle">servos</div><table id="servos"><thead><tr><th>id</th><th>joint</th><th>τ</th><th>kp</th><th>pwm</th><th>mA</th><th>°C</th><th>err</th></tr></thead><tbody></tbody></table></div>
+<div class="dock" id="dock">
+<div class="tab" id="docktitle">⠿ controls</div>
+<div class="emotions" id="emotions"></div>
+<div class="emotions" id="tags" hidden></div>
+<div class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk · <kbd>I</kbd><kbd>J</kbd><kbd>K</kbd><kbd>L</kbd> look · <kbd>Space</kbd> sit / stand · <kbd>1</kbd>–<kbd>9</kbd> emotions · <kbd>V</kbd> its eyes · <kbd>P</kbd>/<kbd>F</kbd> push · <kbd>R</kbd> reset · <kbd>C</kbd> follow<span id="termkey" hidden> · <kbd>`</kbd> board console</span></div>
+</div>
+<div class="eyes" id="eyes"><span id="eyestitle"><b>●</b> head camera · 62° · what mediad would stream</span></div>
+<div class="term" id="term"><header id="termtitle"><span id="termlabel"><b>●</b><span> Radxa Zero 3W (emulated RK3566) · Armbian console, ttyS3 · robotd drives the bus on ttyS2</span></span><span><kbd>`</kbd> or <kbd>Esc</kbd> closes</span></header><div class="screen" id="screen"></div></div>
+<script src="shim.js"></script>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(devicePixelRatio);
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0f1216);
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
+const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.01, 50);
+camera.up.set(0, 0, 1);
+camera.position.set(0.75, -0.95, 0.55);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0, 0.1);
+controls.update();
+
+const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+sun.position.set(1.5, -1, 3);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -0.6, right: 0.6, top: 0.6, bottom: -0.6, near: 0.1, far: 8 });
+scene.add(sun.target);
+scene.add(sun, new THREE.HemisphereLight(0xbcd4ff, 0x30281e, 0.6));
+
+// The floor: a checker, 5 cm squares, 60 m across (the physics floor is infinite).
+const tex = (() => {
+  const c = document.createElement("canvas"); c.width = c.height = 128;
+  const g = c.getContext("2d");
+  for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) { g.fillStyle = (i + j) % 2 ? "#1d2833" : "#263442"; g.fillRect(i * 64, j * 64, 64, 64); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(600, 600); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+})();
+// In a room, oak planks instead: 12 cm wide, 1.2 m tile, seams staggered.
+const wood = (() => {
+  const c = document.createElement("canvas"); c.width = c.height = 512;
+  const g = c.getContext("2d"), w = 512 / 10;
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 10; i++) {
+    let y = -rnd() * 512;
+    while (y < 512) {
+      const len = 160 + rnd() * 260, l = 52 + rnd() * 10;
+      g.fillStyle = `hsl(${28 + rnd() * 6}, ${38 + rnd() * 10}%, ${l}%)`;
+      g.fillRect(i * w, y, w, len);
+      g.strokeStyle = "rgba(60,35,15,.35)"; g.lineWidth = 2; g.strokeRect(i * w + 1, y, w - 2, len);
+      for (let k = 0; k < 6; k++) { g.strokeStyle = `rgba(90,55,25,${0.05 + rnd() * 0.08})`; g.beginPath(); const x = i * w + 4 + rnd() * (w - 8); g.moveTo(x, y); g.lineTo(x + (rnd() - .5) * 6, y + len); g.stroke(); }
+      y += len;
+    }
+  }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(50, 50); t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+})();
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 }));
+floor.receiveShadow = true;
+scene.add(floor);
+
+// The duck, as MuJoCo compiled it: one mesh per visual geom, placed by the geom's world pose.
+const geoms = [];
+async function loadModel() {
+  const buf = await (await fetch("/model.bin")).arrayBuffer();
+  const hlen = new DataView(buf).getUint32(0, true);
+  const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hlen)));
+  const verts = new Float32Array(buf, 4 + hlen, head.nv * 3);
+  const faces = new Uint32Array(buf, 4 + hlen + head.nv * 12, head.nf * 3);
+  const shapes = head.meshes.map(m => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(verts.slice(m.v * 3, (m.v + m.nv) * 3), 3));
+    g.setIndex(new THREE.BufferAttribute(faces.slice(m.f * 3, (m.f + m.nf) * 3), 1));
+    g.computeVertexNormals();
+    return g;
+  });
+  // Pollen's model is all grey; tint by size so the shell reads apart from servos and brackets.
+  for (const gm of head.geoms) {
+    const shape = shapes[gm.mesh];
+    shape.computeBoundingSphere();
+    const big = shape.boundingSphere.radius > 0.03;
+    const color = big ? 0xf3efe6 : (shape.boundingSphere.radius > 0.012 ? 0x2b2f36 : 0xf2a541);
+    const mesh = new THREE.Mesh(shape, new THREE.MeshStandardMaterial({ color, roughness: big ? 0.55 : 0.4, metalness: big ? 0 : 0.2 }));
+    mesh.castShadow = mesh.receiveShadow = true;
+    scene.add(mesh);
+    geoms.push(mesh);
+  }
+  // The room: boxes, cylinders and spheres as MuJoCo has them. Loose ones (ball, blocks, rubber
+  // duck) move with every frame after the duck's meshes; the rest are placed once.
+  for (const p of head.prims) {
+    let shape;
+    if (p.type === "box") shape = new THREE.BoxGeometry(2 * p.size[0], 2 * p.size[1], 2 * p.size[2]);
+    else if (p.type === "cylinder") { shape = new THREE.CylinderGeometry(p.size[0], p.size[0], 2 * p.size[1], 24); shape.rotateX(Math.PI / 2); }
+    else shape = new THREE.SphereGeometry(p.size[0], 28, 18);
+    const color = new THREE.Color().setRGB(p.rgba[0], p.rgba[1], p.rgba[2], THREE.SRGBColorSpace);
+    const mesh = new THREE.Mesh(shape, new THREE.MeshStandardMaterial({ color, roughness: 0.75, transparent: true }));
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.position.set(...p.pos); mesh.quaternion.set(p.quat[1], p.quat[2], p.quat[3], p.quat[0]);
+    scene.add(mesh);
+    if (p.loose) geoms.push(mesh); else fixed.push(mesh);
+  }
+  if (head.world !== "bare") {
+    floor.material.map = wood; floor.material.roughness = 0.6; floor.material.needsUpdate = true;
+    scene.background = new THREE.Color(0x1b1f25);
+  }
+  if (!head.head_camera) $("eyes").remove();
+  emotionBar(head.emotions);
+  if (head.nfc) tagBar();
+  if (head.mic) micButton();
+  if (head.board) { $("termlabel").lastChild.textContent = " " + head.board; window.boardName = head.board.split(" · ")[0].replace(/ \(.*\)$/, ""); }
+  window.hasSpeaker = !!head.speaker;
+  if (head.console) startConsole();
+  document.getElementById("loading").remove();
+}
+
+const fixed = [];
+// What the duck sees: a camera at MuJoCo's head_camera, turned to face forward as Pollen's sim
+// turns it, with the real lens's ~62° across 16:9 (37° vertically).
+const eyes = new THREE.PerspectiveCamera(2 * Math.atan(Math.tan(31 * Math.PI / 180) * 9 / 16) * 180 / Math.PI, 16 / 9, 0.03, 40);   // near: past the duck's own lens barrel
+let bigEyes = false;
+// for the browser build (web/shim.js), which renders the head camera's picture for the emulated sensor
+window.duckView = { THREE, renderer, scene, eyes };
+
+const $ = id => document.getElementById(id);
+const tbody = document.querySelector("#servos tbody");
+let follow = true, last = 0;
+function show(f) {
+  f.pos.forEach((p, i) => { if (geoms[i]) { geoms[i].position.set(p[0], p[1], p[2]); const q = f.quat[i]; geoms[i].quaternion.set(q[1], q[2], q[3], q[0]); } });
+  const t = f.truth;
+  last = performance.now();
+  $("link").classList.add("on");
+  $("t").textContent = `${t.t.toFixed(1)} s`;
+  $("held").textContent = t.held ? "yes (waiting for torque)" : "no";
+  if (f.cam) { eyes.position.set(...f.cam[0]); const q = f.cam[1]; eyes.quaternion.set(q[1], q[2], q[3], q[0]); }
+  duckAt.set(t.trunk[0], t.trunk[1], t.trunk[2] + 0.04);
+  sound(t.pilot);
+  $("doing").textContent = t.pilot ? (t.pilot.emotion ? `emotion: ${t.pilot.emotion}` : t.pilot.mode === "walk" ? (t.pilot.twist.some(v => v) ? "walking" : "standing") : t.pilot.mode === "sit" ? "sitting" : "standing up") : "–";
+  if (t.remote) {
+    $("pilotlabel").textContent = "driver";
+    $("pilot").innerHTML = t.remote.connected ? `<span class="board">robotd on the emulated ${window.boardName || "RK3566"}</span>${t.remote.via === "netpad" ? " · gamepad over USB-C" : ""}${t.remote.driving ? " · driving" : ""}` : "board booting…";
+    $("doing").textContent = t.remote.last || "–";
+  } else $("pilot").textContent = t.pilot ? `${t.pilot.mode} · vx ${t.pilot.twist[0].toFixed(2)} vyaw ${t.pilot.twist[2].toFixed(2)}${t.pilot.late ? " · " + t.pilot.late + " late" : ""}` : "off (robotd or none)";
+  const on = t.servos.filter(s => s.torque).length;
+  $("torque").textContent = `${on} / 15`;
+  $("z").textContent = `${(t.trunk[2] * 100).toFixed(1)} cm`;
+  $("grav").textContent = t.gravity.map(v => (v >= 0 ? "+" : "") + v.toFixed(2)).join(" ");
+  $("pack").textContent = `${t.volts.toFixed(2)} V · ${(t.soc * 100).toFixed(0)}% · ${t.amps.toFixed(2)} A`;
+  if (t.leds) faceLeds(t.leds);
+  if (t.mic) { $("microw").hidden = false; $("mic").textContent = `${t.mic.dbfs.toFixed(0)} dBFS${micStream ? " · hearing your mic" : ""}`; }
+  $("pk").textContent = `${t.bus.packets}${t.bus.timeouts ? ` · ${t.bus.timeouts} timeouts` : ""}`;
+  $("busy").textContent = `${t.bus.wire_ms} ms total`;
+  $("baud").textContent = t.bus.baud.toLocaleString();
+  tbody.innerHTML = t.servos.map(s => `<tr class="${s.err ? "err" : ""}"><td>${s.baud === 1000000 ? s.id : s.id + "*"}</td><td>${s.joint}</td><td><i class="dot ${s.torque ? "on" : ""}"></i></td><td>${s.kp}</td><td>${s.goal_pwm}</td><td>${s.ma}</td><td>${s.temp}</td><td>${s.err ? "0x" + s.err.toString(16) : ""}</td></tr>`).join("");
+  if (follow) {  // carry the camera along with the duck, keeping whatever view the user orbited to
+    const delta = new THREE.Vector3(t.trunk[0], t.trunk[1], 0.1).sub(controls.target);
+    controls.target.add(delta);
+    camera.position.add(delta);
+  }
+  // The sun's shadow box rides with the duck, so its shadow stays sharp wherever it walks.
+  sun.target.position.set(t.trunk[0], t.trunk[1], 0);
+  sun.position.set(t.trunk[0] + 1.5, t.trunk[1] - 1, 3);
+}
+
+const ray = new THREE.Raycaster(), duckAt = new THREE.Vector3(0, 0, 0.12);
+function fadeBetween() {
+  const dir = duckAt.clone().sub(camera.position), dist = dir.length();
+  ray.set(camera.position, dir.normalize()); ray.far = dist - 0.05;
+  const hit = new Set(ray.intersectObjects(fixed, false).map(h => h.object));
+  for (const m of fixed) m.material.opacity = hit.has(m) ? 0.15 : 1;
+}
+function solid() { for (const m of fixed) m.material.opacity = 1; }
+
+// NFC tags the duck's reader (nfcd) knows, held to its beak; a second click takes it away
+const TAGS = [["walk", "walk_mode"], ["roller skating", "roller_skating_mode"], ["soccer", "soccer_mode"],
+              ["laser", "laser_mode"], ["autonomous", "autonomous_mode"], ["pair gamepad", "microduck_gamepad_pairing"]];
+function tagBar() {
+  const bar = $("tags");
+  bar.hidden = false;
+  bar.insertAdjacentHTML("beforeend", '<span style="color:var(--dim);font-size:12px;align-self:center">NFC tag to the beak:</span>');
+  for (const [label, text] of TAGS) {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.onclick = () => {
+      const on = !b.classList.contains("on");
+      for (const o of bar.querySelectorAll("button")) o.classList.remove("on");
+      b.classList.toggle("on", on);
+      post("/nfc", on ? { antenna: 1, text } : { antenna: 0 });
+    };
+    bar.appendChild(b);
+  }
+}
+
+// The face LEDs as the board's AW21009 and AW2023 show them: status (gr2), battery (gr1, green2,
+// green1), network (gb), camera, and the RGB flashlight
+function faceLeds(l) {
+  if ($("ledrow").hidden) {
+    $("ledrow").hidden = $("btnrow").hidden = false;
+    const b = $("facebtn"), held = on => () => { b.textContent = on ? "held…" : "hold"; fetch(on ? "/button/down" : "/button/up", { method: "POST" }); };
+    b.addEventListener("pointerdown", held(true));
+    for (const e of ["pointerup", "pointerleave"]) b.addEventListener(e, () => { if (b.textContent !== "hold") held(false)(); });
+  }
+  // Pollen lights a PWM LED at a low level picked by eye (15 of 255 glares less and still reads
+  // as on), so show the level perceptually: anything lit is clearly lit, more is brighter
+  const shade = v => v ? Math.round(110 + 145 * Math.min(1, Math.sqrt(v / 64))) : 45;
+  const dot = (rgb, title) => {
+    const c = rgb.map(v => v ? shade(v) : 45).join(","), lit = Math.max(...rgb) > 0;
+    return `<i title="${title}" style="display:inline-block;width:10px;height:10px;border-radius:50%;margin-left:4px;` +
+      `background:rgb(${c});box-shadow:${lit ? `0 0 6px rgb(${c})` : "none"}"></i>`;
+  };
+  const g = v => [0, v, 0], r = v => [v, 0, 0];
+  $("leds").innerHTML =
+    dot([l[7], l[6], 0], "status (gr2)") +
+    dot([l[0], l[1], 0], "battery low (gr1)") + dot(g(l[2]), "battery mid") + dot(g(l[3]), "battery high") +
+    dot([0, l[4], l[5]], "network (gb)") + dot(r(l[8]), "camera") +
+    dot([l[11], l[10], l[9]], "flashlight (rgb)");
+}
+
+// Your microphone at the duck's: 16 kHz mono to POST /mic, which duck-sim mixes into what the
+// board's face-mic PDM and RK809 record (with the room's noise floor and the duck's own voice)
+let micStream = null;
+function micButton() {
+  const bar = $("tags");
+  bar.hidden = false;
+  const b = document.createElement("button");
+  b.textContent = "🎙 your mic → duck";
+  b.title = "What your microphone hears goes to the duck's microphones (robotd's ear: petting, noises, voices)";
+  b.style.marginLeft = "12px";
+  b.onclick = async () => {
+    if (micStream) {
+      micStream.getTracks().forEach(t => t.stop());
+      micStream.ctx.close();
+      micStream = null;
+      b.classList.remove("on");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false } });
+      const ctx = new AudioContext({ sampleRate: 16000 });
+      const src = ctx.createMediaStreamSource(stream);
+      const proc = ctx.createScriptProcessor(1024, 1, 1);
+      proc.onaudioprocess = e => {
+        const f = e.inputBuffer.getChannelData(0);
+        const pcm = new Int16Array(f.length);
+        for (let i = 0; i < f.length; i++) pcm[i] = Math.max(-32768, Math.min(32767, Math.round(f[i] * 32767)));
+        fetch(`/mic?rate=${ctx.sampleRate}`, { method: "POST", body: pcm.buffer });
+      };
+      src.connect(proc);
+      proc.connect(ctx.destination);   // a ScriptProcessor runs only when connected (it outputs silence)
+      stream.ctx = ctx;
+      micStream = stream;
+      b.classList.add("on");
+    } catch (err) {
+      b.textContent = "🎙 mic refused";
+      console.warn("microphone:", err);
+    }
+  };
+  bar.appendChild(b);
+}
+
+const doneSeq = { seq: null };
+function emotionBar(names) {
+  const bar = $("emotions");
+  names.forEach((n, i) => {
+    const b = document.createElement("button");
+    b.dataset.name = n;
+    b.innerHTML = (i < 9 ? `<kbd>${i + 1}</kbd>` : "") + n.replace("_", " ");
+    b.onclick = () => post("/do", { name: n });
+    bar.appendChild(b);
+  });
+  window.emotionNames = names;
+}
+function sound(p) {   // the emotion's .wav starts with its keyframes
+  if (!p) return;
+  if (doneSeq.seq !== null && p.emotion_seq !== doneSeq.seq && p.last_emotion) new Audio(`/sound/${p.last_emotion}.wav`).play().catch(() => {});
+  doneSeq.seq = p.emotion_seq;
+  for (const b of document.querySelectorAll(".emotions button")) b.classList.toggle("on", b.dataset.name === p.emotion);
+}
+
+// The board's speaker (the emulated RK809's output, streamed by duck-sim), from the first key or
+// click on (a browser plays nothing before one). Chunks are scheduled back to back; a gap or a
+// backlog past 0.6 s starts the queue again just ahead of now.
+let actx = null, nextAt = 0, heard = 0;
+window.speakerState = () => ({ on: !!actx, state: actx && actx.state, seconds: +heard.toFixed(2) });
+function startSpeaker() {
+  if (actx || !window.hasSpeaker) return;
+  actx = new AudioContext();
+  const es = new EventSource("/speaker");
+  es.onmessage = e => {
+    const i = e.data.indexOf(","), rate = +e.data.slice(0, i), bin = atob(e.data.slice(i + 1)), n = bin.length >> 2;
+    if (!n) return;
+    const buf = actx.createBuffer(2, n, rate || 48000), L = buf.getChannelData(0), R = buf.getChannelData(1);
+    for (let k = 0, o = 0; k < n; k++, o += 4) {
+      const l = (bin.charCodeAt(o) | bin.charCodeAt(o + 1) << 8) << 16 >> 16, r = (bin.charCodeAt(o + 2) | bin.charCodeAt(o + 3) << 8) << 16 >> 16;
+      L[k] = l / 32768; R[k] = r / 32768;
+    }
+    const src = actx.createBufferSource(); src.buffer = buf; src.connect(actx.destination);
+    const now = actx.currentTime;
+    if (nextAt < now + 0.02 || nextAt > now + 0.6) nextAt = now + 0.08;
+    src.start(nextAt); nextAt += buf.duration; heard += buf.duration;
+  };
+}
+addEventListener("keydown", startSpeaker); addEventListener("pointerdown", startSpeaker);
+
+function connect() {
+  const es = new EventSource("/events");
+  es.onmessage = e => show(JSON.parse(e.data));
+  es.onerror = () => { es.close(); setTimeout(connect, 1000); };
+}
+setInterval(() => { if (performance.now() - last > 1500) $("link").classList.remove("on"); }, 500);
+
+const post = (path, body = {}) => fetch(path, { method: "POST", body: JSON.stringify(body) });
+
+// The emulated board's console: Armbian's serial console, streamed from duck-sim (which runs the
+// board on a pty) and typed into, as a USB-serial cable on the Zero 3W's header would be.
+let term = null, fit = null;
+// keystrokes in order: one request at a time, carrying whatever was typed meanwhile
+let typed = "", typing = false, replaying = false;
+async function type(d) {
+  if (replaying) return;   // the terminal answering queries in the history, not someone typing
+  typed += d;
+  if (typing) return;
+  typing = true;
+  while (typed) { const chunk = typed; typed = ""; await fetch("/console", { method: "POST", body: chunk }).catch(() => {}); }
+  typing = false;
+}
+function startConsole() {
+  $("termkey").hidden = false;
+  term = new Terminal({ fontSize: 12, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", theme: { background: "#0b0d10" }, scrollback: 5000, convertEol: false });
+  fit = new FitAddon.FitAddon(); term.loadAddon(fit);
+  term.open($("screen"));
+  term.onData(type);
+  // ` and Esc belong to the page even while the terminal has the keyboard (xterm keeps the rest)
+  term.attachCustomKeyEventHandler(e => {
+    if (e.key === "`" || e.key === "Escape") { if (e.type === "keydown") toggleTerm(false); return false; }
+    return true;
+  });
+  const listen = () => {
+    const es = new EventSource("/console");
+    let first = true;
+    es.onmessage = e => {
+      const bytes = Uint8Array.from(atob(e.data), c => c.charCodeAt(0));
+      if (first) { first = false; replaying = true; term.reset(); term.write(bytes, () => { replaying = false; }); }
+      else term.write(bytes);
+    };
+    es.onerror = () => { es.close(); setTimeout(listen, 1000); };
+  };
+  listen();
+  toggleTerm(true, false);   // open, so the boot shows, but the keys stay the duck's until clicked
+}
+function toggleTerm(open, focus = true) {
+  if (!term) return;
+  const el = $("term"), on = open === undefined ? !el.classList.contains("open") : open;
+  el.classList.toggle("open", on);
+  if (on) { fit.fit(); if (focus) term.focus(); } else { term.blur(); document.activeElement && document.activeElement.blur(); }
+}
+// Driving: an intent resent at 10 Hz while keys are held, as a gamepad does; robotd (and the pilot)
+// drop an intent 500 ms after the last one, so letting go stops the duck.
+const held = new Set(), gaze = [0, 0];
+const inTerm = e => e.target && e.target.closest && e.target.closest("#term");
+addEventListener("keyup", e => { if (!inTerm(e)) held.delete(e.key.toLowerCase()); });
+addEventListener("blur", () => held.clear());
+setInterval(() => {
+  const w = held.has("w") || held.has("arrowup"), s = held.has("s") || held.has("arrowdown");
+  const a = held.has("a") || held.has("arrowleft"), d = held.has("d") || held.has("arrowright");
+  if (!(w || s || a || d)) return;
+  const vx = w ? 0.3 : s ? -0.2 : 0;
+  const vyaw = (a ? 1 : 0) - (d ? 1 : 0);
+  post("/cmd", { vx, vyaw: vyaw * (vx ? 0.8 : 2.5) });
+}, 100);
+addEventListener("keydown", e => {
+  if (e.key === "`" || (e.key === "Escape" && inTerm(e))) { e.preventDefault(); toggleTerm(); return; }
+  if (inTerm(e)) return;
+  const k = e.key.toLowerCase();
+  held.add(k);
+  if (k === " ") { e.preventDefault(); if (!e.repeat) post("/sit"); }
+  if (k === "p") post("/push", { force: [0, 2.0, 0] });
+  if (k === "f") post("/push", { force: [2.0, 0, 0] });
+  if (k === "r") post("/reset", {});
+  if (k === "c") follow = !follow;
+  // Look: the head command (neck and head pitch together, then yaw), as the console's drag does.
+  const look = { i: [-0.1, 0], k: [0.1, 0], j: [0, 0.1], l: [0, -0.1] }[k];
+  if (look) {
+    gaze[0] = Math.max(-0.6, Math.min(0.6, gaze[0] + look[0])); gaze[1] = Math.max(-0.6, Math.min(0.6, gaze[1] + look[1]));
+    post("/head", { head: [gaze[0], gaze[0], gaze[1], 0] });
+  }
+  if (k === "h") { gaze[0] = gaze[1] = 0; post("/head", { head: [0, 0, 0, 0] }); }
+  if (k === "v") { bigEyes = !bigEyes; $("eyes").classList.toggle("big", bigEyes); }
+  if (/^[1-9]$/.test(k) && window.emotionNames && window.emotionNames[+k - 1]) post("/do", { name: window.emotionNames[+k - 1] });
+});
+addEventListener("resize", () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+// The orbit view fills the window; the duck's own view goes in the corner (V swaps them).
+renderer.setAnimationLoop(() => {
+  controls.update();
+  const W = innerWidth, H = innerHeight;
+  if (bigEyes) {
+    eyes.aspect = W / H; eyes.updateProjectionMatrix();
+    renderer.setViewport(0, 0, W, H); renderer.render(scene, eyes);
+    eyes.aspect = 16 / 9; eyes.updateProjectionMatrix();
+    return;
+  }
+  fadeBetween();
+  renderer.setViewport(0, 0, W, H); renderer.render(scene, camera);
+  solid();
+  const inset = $("eyes");
+  if (!inset) return;
+  // wherever the camera's window is (it moves and resizes); GL counts y from the bottom
+  const r = inset.getBoundingClientRect();
+  const w = Math.round(r.width), h = Math.round(r.height), x = Math.round(r.left), y = Math.round(H - r.bottom);
+  if (w < 2 || h < 2) return;
+  if (Math.abs(eyes.aspect - w / h) > 1e-3) { eyes.aspect = w / h; eyes.updateProjectionMatrix(); }
+  renderer.setScissorTest(true); renderer.setScissor(x, y, w, h); renderer.setViewport(x, y, w, h);
+  renderer.render(scene, eyes);
+  renderer.setScissorTest(false);
+});
+
+// Movable windows. Each drags by its title; double-clicking the title puts it back where the page
+// first had it. The camera and the console also resize from their bottom-right corner.
+let topZ = 10;
+function movable(name, el, handle, { resizable = false, onResize = () => {} } = {}) {
+  if (!el || !handle) return;
+  const key = "duck-sim.window." + name;
+  handle.classList.add("grip");
+  handle.title = "drag to move · double-click to put back";
+  const raise = () => { el.style.zIndex = String(++topZ); };
+  const pin = r => Object.assign(el.style, { left: r.left + "px", top: r.top + "px", right: "auto", bottom: "auto" });
+  // keep at least a corner of the title on screen
+  const clamp = () => {
+    if (!el.style.left) return;
+    const r = el.getBoundingClientRect();
+    if (!r.width) return;
+    el.style.left = Math.min(Math.max(r.left, 48 - r.width), innerWidth - 48) + "px";
+    el.style.top = Math.min(Math.max(r.top, 0), innerHeight - 24) + "px";
+  };
+  const save = () => {
+    const r = el.getBoundingClientRect();
+    localStorage.setItem(key, JSON.stringify({ left: r.left, top: r.top, ...(resizable && el.style.width ? { width: r.width, height: r.height } : {}) }));
+  };
+  try {
+    const s = JSON.parse(localStorage.getItem(key) || "null");
+    if (s) { pin(s); if (s.width) { el.style.width = s.width + "px"; el.style.height = s.height + "px"; } requestAnimationFrame(() => { clamp(); onResize(); }); }
+  } catch { localStorage.removeItem(key); }
+  const drag = (e, sizing) => {
+    if (e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation(); raise();
+    const r = el.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
+    pin(r);
+    if (sizing) { el.style.width = r.width + "px"; el.style.height = r.height + "px"; }
+    document.body.classList.add(sizing ? "sizing" : "dragging");
+    const move = ev => {
+      const dx = ev.clientX - x0, dy = ev.clientY - y0;
+      if (sizing) { el.style.width = Math.max(200, r.width + dx) + "px"; el.style.height = Math.max(120, r.height + dy) + "px"; onResize(); }
+      else { el.style.left = r.left + dx + "px"; el.style.top = r.top + dy + "px"; }
+    };
+    const up = () => {
+      removeEventListener("pointermove", move); removeEventListener("pointerup", up);
+      document.body.classList.remove("sizing", "dragging");
+      clamp(); save(); onResize();
+    };
+    addEventListener("pointermove", move); addEventListener("pointerup", up);
+  };
+  handle.addEventListener("pointerdown", e => drag(e, false));
+  handle.addEventListener("dblclick", () => {
+    localStorage.removeItem(key);
+    for (const p of ["left", "top", "right", "bottom", "width", "height", "zIndex"]) el.style[p] = "";
+    onResize();
+  });
+  if (resizable) {
+    const g = document.createElement("div");
+    g.className = "win-resize"; g.title = "drag to resize";
+    el.appendChild(g);
+    g.addEventListener("pointerdown", e => drag(e, true));
+  }
+  el.addEventListener("pointerdown", raise, true);
+  addEventListener("resize", clamp);
+}
+movable("status", $("hud"), $("hudtitle"));
+movable("servos", $("servobox"), $("servotitle"));
+movable("controls", $("dock"), $("docktitle"));
+movable("camera", $("eyes"), $("eyestitle"), { resizable: true });
+movable("console", $("term"), $("termtitle"), { resizable: true, onResize: () => { if (fit && $("term").classList.contains("open")) fit.fit(); } });
+
+// For viewer/demo.js (a recorded walk-through): what a script outside this module needs to drive
+// the page and film it.
+window.duckDemo = {
+  renderer, camera, controls, post, toggleTerm,
+  term: () => term,
+  follow: on => { follow = on; },
+};
+
+await loadModel();
+connect();
+</script>
+</body>
+</html>
