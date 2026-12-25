@@ -83,7 +83,7 @@ export class DuckHost {
     const inst = await WebAssembly.instantiate(this.wasm, { env });
     this.ex = inst.exports;
     const ex = this.ex;
-    if (!ex.sbc_boot_microduck || !ex.sbc_duck_buf) throw new Error("this sbc-emu.wasm has no Microduck (build sbc-emu's claude/microduck-wasm)");
+    if (!ex.sbc_boot_microduck || !ex.sbc_duck_buf) throw new Error("this sbc-emu.wasm has no Microduck (build sbc-emu's main with the wasm crate's microduck feature)");
     const id = new TextEncoder().encode(identity(this.rand)), app = new TextEncoder().encode(APPEND);
     const ip = this.#alloc(id), ap = this.#alloc(app);
     ex.sbc_set_unix_ms(this.unix());
