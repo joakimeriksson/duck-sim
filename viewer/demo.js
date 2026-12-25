@@ -22,7 +22,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const SANS = "ui-sans-serif, -apple-system, Helvetica", MONO = "ui-monospace, Menlo, monospace";
 
 const REPOS_MINE = [
-  ["github.com/joakimeriksson/sbc-emu", "the board emulator: the RK3566 and every chip on the duck (PR #162)"],
+  ["github.com/joakimeriksson/sbc-emu", "the board emulator: the RK3566 and every chip on the duck"],
   ["github.com/joakimeriksson/duck-sim", "the MuJoCo world, the servo bus and this page"],
   ["github.com/joakimeriksson/ugv-rover-twin", "roversim: the same approach, for a rover"],
 ];

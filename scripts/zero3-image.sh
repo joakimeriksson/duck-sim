@@ -11,7 +11,7 @@
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SBC="${SBC_EMU:-$(cd "$(dirname "$0")/../.." && pwd)/sbc-emu}"   # sbc-emu beside duck-sim, or SBC_EMU
-[ -f "$SBC/rk3588/src/rk3566.rs" ] || { echo "no sbc-emu with the RK3566 boards at $SBC: set SBC_EMU to a checkout with them (sbc-emu PR #162, until it is merged)" >&2; exit 1; }
+[ -f "$SBC/rk3588/src/rk3566.rs" ] || { echo "no sbc-emu with the RK3566 boards at $SBC: set SBC_EMU to a checkout of sbc-emu's main, which has them" >&2; exit 1; }
 IMGDIR="${IMGDIR:-$SBC/cache/radxa-zero3}"
 BASE=Armbian_26.8.1_Radxa-zero3_trixie_vendor_6.1.115_minimal.img
 SHA=e78de9cb4b2d8ff1710c65c509d08faef1ba88c07fc3276b9dd637597e8234e8

@@ -93,6 +93,7 @@ byte against the Python one) in a worker. It has two minds for the duck's bus:
 sh scripts/fetch-upstream.sh                              # Pollen's repos and policies (once)
 SBC_EMU=../sbc-emu sh scripts/web-build.sh                # web/dist: the page, the world, the emulator
 uv run python scripts/web-serve.py                        # http://127.0.0.1:8790/  (and /?os)
+uv run python scripts/web-assets.py --reference           # once, for the tests: Python's answers
 cd web && npm test                                        # the world, the bus and the pilot against Python
 ```
 
@@ -122,9 +123,9 @@ How fast, measured on an M-series MacBook (one core each, the machine otherwise 
   load is about 260 million instructions a second of the emulated A55s, which one WebAssembly
   thread runs at 60–80 million.
 
-Nothing here is hosted: the world model carries Pollen's meshes (CC-BY-NC-SA-4.0) and the build
-carries their policies, so a public copy is a licensing decision, and Pollen's image is theirs
-to distribute.
+The hosted site carries Pollen's meshes (CC BY-NC-SA 4.0, inside the world model) and their
+policies and emotions (Apache-2.0), credited on its credits page. Pollen's image is never hosted:
+it is theirs to distribute, so a visitor brings their own copy.
 
 ## Run: robotd on Armbian, the emulated Radxa Zero 3W
 
