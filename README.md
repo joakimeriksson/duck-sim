@@ -1,5 +1,7 @@
 # duck-sim: Pollen Robotics' Microduck, emulated at its servo bus
 
+> An independent, non-commercial project: not affiliated with or endorsed by Pollen Robotics.
+
 The Microduck is a 25 cm, 800 g biped from Pollen Robotics (Hugging Face). On the robot,
 the duck's software never talks to anything except one serial line:
 
@@ -23,8 +25,8 @@ emulated too: sbc-emu's RK3566 boots Pollen's own `microduck_yocto` image, unmod
 ## Run: the Microduck as it ships
 
 The emulated board is [sbc-emu](https://github.com/joakimeriksson/sbc-emu), checked out and built
-(`cargo build --release`) beside this one as `../sbc-emu`, or wherever `SBC_EMU` points. Its RK3566
-boards are in [PR #162](https://github.com/joakimeriksson/sbc-emu/pull/162) until that is merged.
+(`cargo build --release`) beside this one as `../sbc-emu`, or wherever `SBC_EMU` points. Its `main`
+has the RK3566 boards and the Microduck.
 
 ```sh
 sh scripts/fetch-upstream.sh        # Pollen's repos, policy set and console page into upstream/

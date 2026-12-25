@@ -26,7 +26,7 @@ OUT=web/dist
     "$(rustup which cargo)" build -q --profile wasm --target wasm32-unknown-unknown -p sbc-emu-wasm --features microduck
 )
 WASM="$SBC/target/wasm32-unknown-unknown/wasm/sbc_emu_wasm.wasm"
-node -e "const m = new WebAssembly.Module(require('fs').readFileSync(process.argv[1])); if (!WebAssembly.Module.imports(m).some((i) => i.name === 'sbc_bus_exchange')) { console.error('web-build: ' + process.argv[1] + ' has no Microduck servo bus (sbc-emu needs its wasm crate\'s microduck feature, PR #163)'); process.exit(1); }" "$WASM"
+node -e "const m = new WebAssembly.Module(require('fs').readFileSync(process.argv[1])); if (!WebAssembly.Module.imports(m).some((i) => i.name === 'sbc_bus_exchange')) { console.error('web-build: ' + process.argv[1] + ' has no Microduck servo bus (sbc-emu needs its wasm crate\'s microduck feature, on its main)'); process.exit(1); }" "$WASM"
 # everything but the image's link, which a page booting from it may be reading this moment
 mkdir -p "$OUT"; find "$OUT" -mindepth 1 -maxdepth 1 ! -name image.wic -exec rm -rf {} +
 mkdir -p "$OUT/mujoco" "$OUT/ort" "$OUT/assets/policies"

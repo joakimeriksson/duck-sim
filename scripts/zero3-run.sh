@@ -16,7 +16,7 @@
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SBC="${SBC_EMU:-$(cd "$(dirname "$0")/../.." && pwd)/sbc-emu}"   # sbc-emu beside duck-sim, or SBC_EMU
-[ -f "$SBC/rk3588/src/rk3566.rs" ] || { echo "no sbc-emu with the RK3566 boards at $SBC: set SBC_EMU to a checkout with them (sbc-emu PR #162, until it is merged)" >&2; exit 1; }
+[ -f "$SBC/rk3588/src/rk3566.rs" ] || { echo "no sbc-emu with the RK3566 boards at $SBC: set SBC_EMU to a checkout of sbc-emu's main, which has them" >&2; exit 1; }
 IMG="${IMG:-$SBC/cache/radxa-zero3/microduck.img}"
 BUS="${DUCK_BUS:-127.0.0.1:7820}"
 REMOTE="${DUCK_REMOTE:-127.0.0.1:7821}"
