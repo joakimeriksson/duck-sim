@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # superseded PR runs are cancelled; every commit on main finishes
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  tests:
+    name: Tests (Python ${{ matrix.python }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # the oldest Python pyproject.toml allows, and a current one
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: ${{ matrix.python }}
+          enable-cache: true
+      # Pollen's code, MJCF and policy set, at the commits scripts/fetch-upstream.sh pins
+      - uses: actions/cache@v6
+        with:
+          path: upstream
+          key: upstream-${{ hashFiles('scripts/fetch-upstream.sh') }}
+      - name: Fetch Pollen's repositories and policies
+        run: sh scripts/fetch-upstream.sh
+      - name: Tests (none may skip, since everything they read was fetched)
+        run: uv run --locked pytest -rs
+        env:
+          NO_SKIPS: 1
+
+  lint:
+    name: Pyflakes (ruff)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+      # the rules are in pyproject.toml; the version is pinned so a new ruff can't turn CI red
+      - run: uvx ruff@0.17.8 check --output-format github
+
+  duck-console:
+    name: duck-console builds against the pinned robotd crates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: upstream
+          key: upstream-${{ hashFiles('scripts/fetch-upstream.sh') }}
+      - name: Fetch Pollen's repositories (duck-auth and duck-ipc-proto are path dependencies)
+        run: sh scripts/fetch-upstream.sh
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tools/duck-console
+      - run: cargo build --locked --manifest-path tools/duck-console/Cargo.toml

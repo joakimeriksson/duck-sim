@@ -238,6 +238,10 @@ uv run python -m ducksim.pilot 127.0.0.1:7810 --vx 0.3   # or the policies, from
 uv run pytest     # framing vs rustypot's vectors, the bus end to end, the duck rising and walking
 ```
 
+Without `upstream/` the tests that need Pollen's files skip, saying so. CI
+(`.github/workflows/ci.yml`) fetches it and runs them all with `NO_SKIPS=1`, so a skip fails there.
+It also runs pyflakes (`uvx ruff check`) and builds `tools/duck-console` against the pinned robotd crates.
+
 The world is Pollen's `scene_backlash.xml`, as in their own sim: velstand was trained with gear
 backlash and does not step without it. The MJCF's position actuators are not the BAM motor model
 the policies were trained with. As in Pollen's sim, the duck walks slower than commanded (about
