@@ -5,9 +5,13 @@ import math
 
 import mujoco
 import numpy as np
+import pytest
 
 from ducksim.senses import HeadImu, depth_mm, head_camera
-from ducksim.world import World, attach
+from ducksim.world import DEFAULT_SCENE, World, attach
+
+pytestmark = pytest.mark.skipif(not DEFAULT_SCENE.exists(),
+                                reason="no Pollen scene: scripts/fetch-upstream.sh")
 
 
 def host_world():
