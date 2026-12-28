@@ -36,7 +36,7 @@ import mujoco
 import numpy as np
 
 from .imu_board import ImuBoard
-from .xl330 import HW_OVERHEATING, Xl330, counts_to_rad, RAD_PER_SEC_PER_COUNT
+from .xl330 import HW_OVERHEATING, Xl330, RAD_PER_SEC_PER_COUNT
 
 ROOT = Path(__file__).resolve().parent.parent
 SCENES = ROOT / "upstream/microduck_rl/src/mjlab_microduck/robot/microduck"

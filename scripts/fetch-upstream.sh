@@ -31,7 +31,7 @@ for repo in microduck microduck_rl; do
     fi
     echo "fetching pollen-robotics/$repo@$ref"
     rm -rf "upstream/$repo" && mkdir -p "upstream/$repo"
-    curl -fsSL "https://codeload.github.com/pollen-robotics/$repo/tar.gz/$ref" |
+    curl -fsSL --retry 3 "https://codeload.github.com/pollen-robotics/$repo/tar.gz/$ref" |
         tar xz -C "upstream/$repo" --strip-components 1 --exclude='*/.claude/*' 2>/dev/null || true
     [ -f "upstream/$repo/README.md" ] || { echo "fetching $repo failed" >&2; exit 1; }
     echo "$ref" > "upstream/$repo/.duck-sim-ref"
@@ -40,7 +40,7 @@ RUSTYPOT="$(grep -A1 'name = "rustypot"' upstream/microduck/Cargo.lock | sed -n 
 if [ ! -d upstream/rustypot ]; then
     echo "fetching rustypot $RUSTYPOT (crates.io)"
     mkdir -p upstream/rustypot
-    curl -fsSL "https://static.crates.io/crates/rustypot/rustypot-$RUSTYPOT.crate" |
+    curl -fsSL --retry 3 "https://static.crates.io/crates/rustypot/rustypot-$RUSTYPOT.crate" |
         tar xz -C upstream/rustypot --strip-components 1
 fi
 POLICY_VERSION="${POLICY_VERSION:-}"
@@ -50,7 +50,7 @@ for f in velstand alpha_sitstand alpha_ground_pick ball_kick_left ball_kick_righ
     [ -f "upstream/policies/$f.onnx" ] && continue
     echo "fetching policy $f ($POLICY_VERSION)"
     # to a .part first: a failed download leaves nothing that a rerun would take as fetched
-    curl -fsSL -o "upstream/policies/$f.onnx.part" \
+    curl -fsSL --retry 3 -o "upstream/policies/$f.onnx.part" \
         "https://huggingface.co/pollen-robotics/microduck-policies/resolve/$POLICY_VERSION/$f.onnx"
     mv "upstream/policies/$f.onnx.part" "upstream/policies/$f.onnx"
 done
@@ -60,7 +60,7 @@ if [ ! -f "upstream/console-$DUCK_DAEMON/index.html" ]; then
     echo "fetching the console page of $DUCK_DAEMON"
     mkdir -p "upstream/console-$DUCK_DAEMON"
     RAW="https://raw.githubusercontent.com/pollen-robotics/microduck/$DUCK_DAEMON"
-    curl -fsSL -o "upstream/console-$DUCK_DAEMON/index.html" "$RAW/mediad/webclient/index.html"
-    curl -fsSL -o "upstream/console-$DUCK_DAEMON/ipc-lib.rs" "$RAW/duck-ipc-proto/src/lib.rs"
+    curl -fsSL --retry 3 -o "upstream/console-$DUCK_DAEMON/index.html" "$RAW/mediad/webclient/index.html"
+    curl -fsSL --retry 3 -o "upstream/console-$DUCK_DAEMON/ipc-lib.rs" "$RAW/duck-ipc-proto/src/lib.rs"
 fi
 echo "ok: $(ls upstream | tr '\n' ' ')"
