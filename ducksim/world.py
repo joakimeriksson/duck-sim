@@ -20,6 +20,11 @@ I·R, loaded by electrical power. See docs/model.md.
 
 Around the duck, `world=` builds a room onto Pollen's scene (`ducksim.rooms`): furniture to walk
 under and around, and a ball, blocks and a rubber duck to push.
+
+In someone else's world: `attach(spec)` puts Pollen's duck into another MjSpec under a name
+prefix, and `World(model=, data=, prefix=)` then drives that duck in the compiled model. The
+owner of that model steps it, calling `pre_step()` before each mj_step and `post_step(dt)`
+after; the duck holds (`held`) only its own joints, and `place` moves only them.
 """
 from __future__ import annotations
 
@@ -102,8 +107,8 @@ def gravity_in(quat: np.ndarray) -> np.ndarray:
 HEAD_CAMERA_FOVY = 37.33
 
 
-def face_head_camera_forward(m: mujoco.MjModel) -> None:
-    c = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_CAMERA, "head_camera")
+def face_head_camera_forward(m: mujoco.MjModel, prefix: str = "") -> None:
+    c = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_CAMERA, prefix + "head_camera")
     if c < 0:
         return
     q = np.zeros(4)
@@ -132,24 +137,77 @@ def load(scene: Path, world: str = "bare") -> mujoco.MjModel:
     return spec.compile()
 
 
+def attach(spec: mujoco.MjSpec, scene: Path = DEFAULT_SCENE, prefix: str = "duck/",
+           pos: tuple[float, float] = (0.0, 0.0), yaw: float = 0.0) -> None:
+    """Pollen's duck into another world's `spec`: its body tree (`trunk_base`) with the actuators,
+    sensors, classes and assets it uses, every name under `prefix`, at (x, y) on that world's floor
+    facing `yaw` (rad). Pollen's floor, light and keyframes stay behind; `World(prefix=)` places the
+    duck from those keyframes. The world's options (timestep, solver) are the world's own."""
+    if not scene.exists():
+        raise SystemExit(f"no scene at {scene}: run scripts/fetch-upstream.sh first")
+    child = mujoco.MjSpec.from_file(str(scene))
+    # the child's files by absolute path: an attached asset is compiled from the parent's meshdir
+    base = scene.parent / (child.meshdir or "")
+    for asset in [*child.meshes, *child.textures]:
+        if asset.file and not Path(asset.file).is_absolute():
+            asset.file = str((base / asset.file).resolve())
+    frame = spec.worldbody.add_frame(pos=[pos[0], pos[1], 0.0], quat=[math.cos(yaw / 2), 0.0, 0.0, math.sin(yaw / 2)])
+    frame.attach_body(child.body("trunk_base"), prefix, "")
+
+
+def _joint_slices(m: mujoco.MjModel, root_body: int) -> tuple[np.ndarray, np.ndarray]:
+    """The qpos and qvel indices of every joint in `root_body`'s tree."""
+    qlen = {mujoco.mjtJoint.mjJNT_FREE: 7, mujoco.mjtJoint.mjJNT_BALL: 4}
+    dlen = {mujoco.mjtJoint.mjJNT_FREE: 6, mujoco.mjtJoint.mjJNT_BALL: 3}
+    q, v = [], []
+    for j in range(m.njnt):
+        if m.body_rootid[m.jnt_bodyid[j]] != root_body:
+            continue
+        kind = mujoco.mjtJoint(m.jnt_type[j])
+        q += range(m.jnt_qposadr[j], m.jnt_qposadr[j] + qlen.get(kind, 1))
+        v += range(m.jnt_dofadr[j], m.jnt_dofadr[j] + dlen.get(kind, 1))
+    return np.array(q, dtype=int), np.array(v, dtype=int)
+
+
+def _quat_mul(a, b) -> np.ndarray:
+    out = np.zeros(4)
+    mujoco.mju_mulQuat(out, np.asarray(a, float), np.asarray(b, float))
+    return out
+
+
 class World:
     def __init__(self, scene: Path = DEFAULT_SCENE, keyframe: str = "SIT", imu_mount: str = "zero3",
                  fresh: tuple[int, ...] = (), soc: float = 0.9, hold: bool = True, world: str = "bare",
-                 charger: bool = False):
-        if not scene.exists():
-            raise SystemExit(f"no scene at {scene}: run scripts/fetch-upstream.sh first")
-        self.model = load(scene, world)
-        self.world_name = world
-        face_head_camera_forward(self.model)
-        self.model.opt.timestep = TIMESTEP
-        self.data = mujoco.MjData(self.model)
+                 charger: bool = False, *, model: mujoco.MjModel | None = None, data: mujoco.MjData | None = None,
+                 prefix: str = "", origin: tuple[float, float, float] = (0.0, 0.0, 0.0)):
+        """A duck in its own world (Pollen's scene, `world=` a room onto it), or, given `model` and
+        `data`, the duck `attach` put into someone else's under `prefix`, placed at `origin`
+        (x, y, yaw) and stepped by the model's owner (`pre_step`, `post_step`)."""
+        self.prefix, self.scene = prefix, scene
+        self.origin = tuple(float(v) for v in origin)
+        self.shared = model is not None
+        if self.shared:
+            if data is None:
+                raise ValueError("World(model=...) needs the model's data too")
+            self.model, self.data = model, data
+            self.world_name = "shared"
+            face_head_camera_forward(self.model, prefix)
+            self._standalone = None   # Pollen's scene alone, for its keyframes (place)
+        else:
+            if not scene.exists():
+                raise SystemExit(f"no scene at {scene}: run scripts/fetch-upstream.sh first")
+            self.model = load(scene, world)
+            self.world_name = world
+            face_head_camera_forward(self.model)
+            self.model.opt.timestep = TIMESTEP
+            self.data = mujoco.MjData(self.model)
         self.lock = threading.RLock()
 
         m = self.model
         self.servos: list[Xl330] = []
         self.act, self.qadr, self.dadr = [], [], []
         for name, dev_id in zip(JOINT_NAMES, JOINT_IDS):
-            a = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_ACTUATOR, name)
+            a = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_ACTUATOR, prefix + name)
             if a < 0:
                 raise SystemExit(f"{scene.name} has no actuator {name!r}")
             j = m.actuator_trnid[a, 0]
@@ -164,12 +222,20 @@ class World:
         self.imu = ImuBoard(imu_mount)
         self.devices = [self.imu, *self.servos]
 
-        free = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_JOINT, "trunk_base_freejoint")
+        free = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_JOINT, prefix + "trunk_base_freejoint")
+        if free < 0:
+            raise SystemExit(f"the model has no joint {prefix}trunk_base_freejoint")
         self.trunk_q = m.jnt_qposadr[free]
         self.trunk_d = m.jnt_dofadr[free]
         self.trunk_body = m.jnt_bodyid[free]
-        self.imu_site = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_SITE, "imu")
-        self.accel_adr = m.sensor_adr[mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_SENSOR, "imu_accel")]
+        self.imu_site = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_SITE, prefix + "imu")
+        self.accel_adr = m.sensor_adr[mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_SENSOR, prefix + "imu_accel")]
+        # what `held` keeps still: the whole world of a duck alone, the duck's own joints in a
+        # shared one
+        if self.shared:
+            self.hold_q, self.hold_d = _joint_slices(m, m.body_rootid[self.trunk_body])
+        else:
+            self.hold_q, self.hold_d = np.arange(m.nq), np.arange(m.nv)
 
         self.soc = soc
         self.volts = ocv(soc)
@@ -182,6 +248,9 @@ class World:
     # ── placement ─────────────────────────────────────────────────────────
 
     def place(self, keyframe: str = "HOME") -> None:
+        if self.shared:
+            self._place_shared(keyframe)
+            return
         m, d = self.model, self.data
         mujoco.mj_resetData(m, d)
         if keyframe.upper() == "HOME":
@@ -197,21 +266,69 @@ class World:
         mujoco.mj_forward(m, d)
         self._held_qpos = d.qpos.copy()
 
+    def _place_shared(self, keyframe: str) -> None:
+        """The duck's joints as Pollen's scene has them in `keyframe` (or HOME), its trunk moved to
+        `origin` and turned by its yaw; nothing else in the world moves."""
+        m, d, p = self.model, self.data, self.prefix
+        if self._standalone is None:
+            self._standalone = mujoco.MjModel.from_xml_path(str(self.scene))
+        sm = self._standalone
+        sd = mujoco.MjData(sm)
+        if keyframe.upper() == "HOME":
+            free = mujoco.mj_name2id(sm, mujoco.mjtObj.mjOBJ_JOINT, "trunk_base_freejoint")
+            sd.qpos[sm.jnt_qposadr[free]:sm.jnt_qposadr[free] + 7] = [0, 0, HOME_TRUNK_Z, 1, 0, 0, 0]
+            for name in JOINT_NAMES:
+                sd.qpos[sm.jnt_qposadr[mujoco.mj_name2id(sm, mujoco.mjtObj.mjOBJ_JOINT, name)]] = HOME_POSE[name]
+        else:
+            k = mujoco.mj_name2id(sm, mujoco.mjtObj.mjOBJ_KEY, keyframe.upper())
+            if k < 0:
+                raise SystemExit(f"no keyframe {keyframe!r}")
+            mujoco.mj_resetDataKeyframe(sm, sd, k)
+        x0, y0, yaw = self.origin
+        c, s = math.cos(yaw), math.sin(yaw)
+        for j in range(sm.njnt):
+            name = mujoco.mj_id2name(sm, mujoco.mjtObj.mjOBJ_JOINT, j)
+            jid = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_JOINT, p + name) if name else -1
+            if jid < 0:
+                continue
+            src, dst = sm.jnt_qposadr[j], m.jnt_qposadr[jid]
+            if sm.jnt_type[j] == mujoco.mjtJoint.mjJNT_FREE:
+                x, y, z = sd.qpos[src:src + 3]
+                d.qpos[dst:dst + 3] = [x0 + c * x - s * y, y0 + s * x + c * y, z]
+                d.qpos[dst + 3:dst + 7] = _quat_mul([math.cos(yaw / 2), 0, 0, math.sin(yaw / 2)], sd.qpos[src + 3:src + 7])
+            else:
+                n = 4 if sm.jnt_type[j] == mujoco.mjtJoint.mjJNT_BALL else 1
+                d.qpos[dst:dst + n] = sd.qpos[src:src + n]
+        d.qvel[self.hold_d] = 0
+        d.ctrl[self.act] = d.qpos[self.qadr]
+        mujoco.mj_forward(m, d)
+        self._held_qpos = d.qpos.copy()
+
     # ── one physics step ──────────────────────────────────────────────────
 
     def step(self) -> None:
-        m, d = self.model, self.data
+        if self.shared:
+            raise RuntimeError("a duck in a shared world is stepped by the world's owner: pre_step(), mj_step, post_step(dt)")
         with self.lock:
-            if self.held and any(s.torque for s in self.servos):
-                self.held = False
-            self.apply_registers()
-            mujoco.mj_step(m, d)
-            if self.held:
-                d.qpos[:] = self._held_qpos
-                d.qvel[:] = 0
-                mujoco.mj_forward(m, d)
-            self.electrics(TIMESTEP)
-            self.sync_registers()
+            self.pre_step()
+            mujoco.mj_step(self.model, self.data)
+            self.post_step(TIMESTEP)
+
+    def pre_step(self) -> None:
+        """Before a physics step: the hand lets go once torque is on; the registers into the actuators."""
+        if self.held and any(s.torque for s in self.servos):
+            self.held = False
+        self.apply_registers()
+
+    def post_step(self, dt: float) -> None:
+        """After a physics step of `dt` s: a held duck put back, the electrics, the registers."""
+        m, d = self.model, self.data
+        if self.held:
+            d.qpos[self.hold_q] = self._held_qpos[self.hold_q]
+            d.qvel[self.hold_d] = 0
+            mujoco.mj_forward(m, d)
+        self.electrics(dt)
+        self.sync_registers()
 
     def apply_registers(self) -> None:
         m, d = self.model, self.data
