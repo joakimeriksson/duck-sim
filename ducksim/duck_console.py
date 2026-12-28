@@ -21,6 +21,10 @@ Here three things differ, and only on this side of the emulator:
 
 The setup code comes from the duck's identity file (`sbc-emu --identity`), which plays the
 factory: the same OTP chip id and key the emulated board serves.
+
+The relay takes only the page's own WebSocket (`relay_ok`): it drops the Origin header on the way
+in, as duckctl's program tunnel admits none, so it checks it first. Otherwise any web page open in
+the browser could find the relay's port and drive the duck's skills, sounds and camera.
 """
 from __future__ import annotations
 
@@ -29,8 +33,12 @@ import re
 import socket
 import subprocess
 import threading
+import time
 import zlib
 from pathlib import Path
+from urllib.parse import urlsplit
+
+from .guard import loopback as _loopback
 
 ROOT = Path(__file__).resolve().parent.parent
 # The page of the daemon release the image ships (scripts/fetch-upstream.sh, DUCK_DAEMON), as a
@@ -87,6 +95,35 @@ def _linux_crc32(seed: int, data: bytes) -> int:
     return (~zlib.crc32(data, ~seed & 0xFFFFFFFF)) & 0xFFFFFFFF
 
 
+def relay_ok(lines: list[str], page_port: int | None) -> bool:
+    """Whether a request to the relay (its request line, then its header lines) is the page's own.
+
+    The page connects to ws://<its own hostname>:<relay port> and the relay listens on loopback,
+    so the page's origin is http on a loopback name and the sim's HTTP port (`page_port`; None:
+    any port). Another site's page carries its own origin, also when DNS rebinds its name to
+    127.0.0.1, and a browser always sends Origin on a WebSocket handshake: a request without one,
+    or with two, is refused too.
+    """
+    if not lines or len(lines[0].split(" ")) != 3:
+        return False
+    headers: dict[str, str] = {}
+    for line in lines[1:]:
+        k, sep, v = line.partition(":")
+        k = k.strip().lower()
+        if not sep or (k in ("origin", "host") and k in headers):
+            return False
+        headers[k] = v.strip()
+    try:
+        origin = urlsplit(headers.get("origin", ""))
+        host = urlsplit("//" + headers.get("host", ""))
+        port = origin.port or 80
+        host.port   # a malformed port raises
+    except ValueError:
+        return False
+    return (origin.scheme == "http" and _loopback(origin.hostname) and _loopback(host.hostname)
+            and (page_port is None or port == page_port))
+
+
 def setup_code(identity: Path) -> str:
     """`md1:<first name>:<key>` from sbc-emu's identity file, as the board's EEPROM carries it."""
     kv = {}
@@ -106,14 +143,17 @@ def setup_code(identity: Path) -> str:
 class DuckConsole:
     """Serves the duck's console page and relays its signalling into duckctl's tunnel."""
 
-    def __init__(self, identity: Path, gateway_host: str = "127.0.0.1", relay_host: str = "127.0.0.1"):
+    def __init__(self, identity: Path, gateway_host: str = "127.0.0.1", relay_host: str = "127.0.0.1",
+                 page_port: int | None = None):
         self.identity = identity
+        self.page_port = page_port      # the sim's HTTP port, which serves the page (relay_ok)
         self.gateway_host = gateway_host
         self.lock = threading.Lock()
         self.tunnel: tuple[str, int, str] | None = None     # (host, port, path) of duckctl's ws://
         self.proc: subprocess.Popen | None = None
         self.relay = socket.create_server((relay_host, 0))
         self.relay_port = self.relay.getsockname()[1]
+        self.closed = False
         self.status = "not started"
         threading.Thread(target=self._accept, daemon=True, name="duck-console-relay").start()
 
@@ -171,7 +211,15 @@ class DuckConsole:
     # --- the signalling relay: the page's WebSocket, into duckctl's tunnel as a program ---
     def _accept(self) -> None:
         while True:
-            conn, _ = self.relay.accept()
+            try:
+                conn, _ = self.relay.accept()
+            except OSError as e:
+                if self.closed:     # close()
+                    return
+                # a client that gave up, or no file descriptor free: the relay goes on
+                print(f"duck-console: the relay's accept: {e}", flush=True)
+                time.sleep(0.1)
+                continue
             threading.Thread(target=self._relay, args=(conn,), daemon=True).start()
 
     def _relay(self, conn: socket.socket) -> None:
@@ -180,14 +228,21 @@ class DuckConsole:
             while b"\r\n\r\n" not in head and len(head) < 16384:
                 b = conn.recv(4096)
                 if not b:
+                    conn.close()
                     return
                 head += b
-            head, rest = head.split(b"\r\n\r\n", 1)
+            head, sep, rest = head.partition(b"\r\n\r\n")
+            lines = head.decode("latin-1").split("\r\n")
+            # before the tunnel: another site's page neither reaches the duck nor starts duckctl
+            if not sep or not relay_ok(lines, self.page_port):
+                conn.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                conn.close()
+                return
             if not self.ensure_tunnel():
                 conn.sendall(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                conn.close()
                 return
             host, port, path = self.tunnel
-            lines = head.decode("latin-1").split("\r\n")
             parts = lines[0].split(" ")
             parts[1] = path
             # a program, as far as duckctl's tunnel is concerned: it admits no Origin
@@ -217,5 +272,7 @@ class DuckConsole:
         pump(up, conn)
 
     def close(self) -> None:
+        self.closed = True
+        self.relay.close()
         if self.proc is not None and self.proc.poll() is None:
             self.proc.kill()

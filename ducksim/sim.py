@@ -28,6 +28,7 @@ import mujoco
 import numpy as np
 
 from .bus import Bus
+from .guard import get_ok, post_ok
 from .host import Host
 from .transport import PtyLink, TcpLink
 from .world import DEFAULT_SCENE, JOINT_IDS, TIMESTEP, World
@@ -173,7 +174,21 @@ def serve_http(world: World, bus: Bus, host: str, port: int, keyframe: str = "SI
         def log_message(self, *_):
             pass
 
+        def refuse(self) -> None:
+            """Another site's request (ducksim/guard.py): no answer, and no effect."""
+            self.close_connection = True
+            self.send_response(403)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def do_HEAD(self):
+            if not get_ok(self.headers):
+                return self.refuse()
+            super().do_HEAD()
+
         def do_GET(self):
+            if not get_ok(self.headers):
+                return self.refuse()
             if self.path == "/model.bin":
                 self.send_response(200)
                 self.send_header("Content-Type", "application/octet-stream")
@@ -264,6 +279,8 @@ def serve_http(world: World, bus: Bus, host: str, port: int, keyframe: str = "SI
                 super().do_GET()
 
         def do_POST(self):
+            if not post_ok(self.headers):
+                return self.refuse()
             n = int(self.headers.get("Content-Length") or 0)
             raw = self.rfile.read(n)
             if self.path == "/console" and CONSOLE is not None:   # keys typed into the page's terminal
@@ -454,7 +471,10 @@ def main() -> None:
     if args.duck_console:
         global DUCK_CONSOLE
         from .duck_console import DuckConsole
-        DUCK_CONSOLE = DuckConsole(Path(args.duck_console))
+        if args.http == "off":
+            ap.error("--duck-console: its page is served on --http, which is off")
+        # the relay takes only the page's own WebSocket: from the page at this HTTP port
+        DUCK_CONSOLE = DuckConsole(Path(args.duck_console), page_port=int(args.http.rsplit(":", 1)[1]))
         print(f"duck console: the duck's own console at /duck-console/ (signalling relay on port {DUCK_CONSOLE.relay_port})", flush=True)
     if args.camera_feed:
         global CAMERA
