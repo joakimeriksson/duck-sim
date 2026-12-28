@@ -454,7 +454,9 @@ def main() -> None:
     if args.duck_console:
         global DUCK_CONSOLE
         from .duck_console import DuckConsole
-        DUCK_CONSOLE = DuckConsole(Path(args.duck_console))
+        # the relay takes only the page's own WebSocket: from the page at this HTTP port
+        page_port = None if args.http == "off" else int(args.http.rsplit(":", 1)[1])
+        DUCK_CONSOLE = DuckConsole(Path(args.duck_console), page_port=page_port)
         print(f"duck console: the duck's own console at /duck-console/ (signalling relay on port {DUCK_CONSOLE.relay_port})", flush=True)
     if args.camera_feed:
         global CAMERA
