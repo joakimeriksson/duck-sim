@@ -29,14 +29,16 @@ the browser could find the relay's port and drive the duck's skills, sounds and 
 from __future__ import annotations
 
 import hashlib
-import ipaddress
 import re
 import socket
 import subprocess
 import threading
+import time
 import zlib
 from pathlib import Path
 from urllib.parse import urlsplit
+
+from .guard import loopback as _loopback
 
 ROOT = Path(__file__).resolve().parent.parent
 # The page of the daemon release the image ships (scripts/fetch-upstream.sh, DUCK_DAEMON), as a
@@ -91,16 +93,6 @@ ICE_BRIDGE = """<script>
 
 def _linux_crc32(seed: int, data: bytes) -> int:
     return (~zlib.crc32(data, ~seed & 0xFFFFFFFF)) & 0xFFFFFFFF
-
-
-def _loopback(name: str | None) -> bool:
-    name = name or ""
-    if name == "localhost" or name.endswith(".localhost"):
-        return True
-    try:
-        return ipaddress.ip_address(name).is_loopback
-    except ValueError:
-        return False
 
 
 def relay_ok(lines: list[str], page_port: int | None) -> bool:
@@ -161,6 +153,7 @@ class DuckConsole:
         self.proc: subprocess.Popen | None = None
         self.relay = socket.create_server((relay_host, 0))
         self.relay_port = self.relay.getsockname()[1]
+        self.closed = False
         self.status = "not started"
         threading.Thread(target=self._accept, daemon=True, name="duck-console-relay").start()
 
@@ -220,8 +213,13 @@ class DuckConsole:
         while True:
             try:
                 conn, _ = self.relay.accept()
-            except OSError:   # closed: close()
-                return
+            except OSError as e:
+                if self.closed:     # close()
+                    return
+                # a client that gave up, or no file descriptor free: the relay goes on
+                print(f"duck-console: the relay's accept: {e}", flush=True)
+                time.sleep(0.1)
+                continue
             threading.Thread(target=self._relay, args=(conn,), daemon=True).start()
 
     def _relay(self, conn: socket.socket) -> None:
@@ -274,6 +272,7 @@ class DuckConsole:
         pump(up, conn)
 
     def close(self) -> None:
+        self.closed = True
         self.relay.close()
         if self.proc is not None and self.proc.poll() is None:
             self.proc.kill()

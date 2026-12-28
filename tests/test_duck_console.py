@@ -72,3 +72,29 @@ def test_a_foreign_page_is_refused_before_the_tunnel_starts(tmp_path):
         assert tunnels == [1]
     finally:
         console.close()
+
+
+class Flaky:
+    """The relay's socket, with one failing accept: a client that gave up, or no file descriptor free."""
+
+    def __init__(self, sock: socket.socket):
+        self.sock, self.fail = sock, 1
+
+    def accept(self):
+        if self.fail:
+            self.fail -= 1
+            raise ConnectionAbortedError(53, "Software caused connection abort")
+        return self.sock.accept()
+
+    def close(self) -> None:
+        self.sock.close()
+
+
+def test_a_failed_accept_does_not_end_the_relay(tmp_path):
+    console = DuckConsole(tmp_path / "no-identity.txt", page_port=PAGE_PORT)
+    console.relay = Flaky(console.relay)   # the accept already waiting takes the next client, then this one fails
+    try:
+        assert ask(console.relay_port, handshake("https://evil.example")).startswith(b"HTTP/1.1 403")
+        assert ask(console.relay_port, handshake("https://evil.example")).startswith(b"HTTP/1.1 403")
+    finally:
+        console.close()
