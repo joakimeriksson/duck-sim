@@ -2,10 +2,15 @@
 import socket
 import struct
 
+import pytest
+
 from ducksim import dxl
 from ducksim.bus import Bus
 from ducksim.transport import ClockedLink
-from ducksim.world import World
+from ducksim.world import DEFAULT_SCENE, World
+
+pytestmark = pytest.mark.skipif(not DEFAULT_SCENE.exists(),
+                                reason="no Pollen scene: scripts/fetch-upstream.sh")
 
 
 def exchange(s: socket.socket, t_ns: int, data: bytes = b"") -> tuple[int, bytes]:

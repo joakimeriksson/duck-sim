@@ -10,7 +10,10 @@ from ducksim import dxl, host
 from ducksim.bus import Bus
 from ducksim.sim import physics
 from ducksim.transport import TcpLink
-from ducksim.world import JOINT_IDS, JOINT_NAMES, World
+from ducksim.world import DEFAULT_SCENE, JOINT_IDS, JOINT_NAMES, World
+
+pytestmark = pytest.mark.skipif(not DEFAULT_SCENE.exists(),
+                                reason="no Pollen scene: scripts/fetch-upstream.sh")
 
 
 @pytest.fixture

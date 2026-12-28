@@ -7,7 +7,10 @@ from ducksim.bus import Bus
 from ducksim.host import LoopbackHost
 from ducksim.pilot import EMOTIONS, POLICIES, Pilot, emotions
 from ducksim.sim import head_camera
-from ducksim.world import JOINT_NAMES, World
+from ducksim.world import DEFAULT_SCENE, World
+
+pytestmark = pytest.mark.skipif(not DEFAULT_SCENE.exists(),
+                                reason="no Pollen scene: scripts/fetch-upstream.sh")
 
 
 def test_the_room_leaves_the_duck_alone():
